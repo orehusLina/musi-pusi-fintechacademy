@@ -12,7 +12,7 @@ function printAddresses() {
 try {
   const r = await fetch(url, { signal: AbortSignal.timeout(1000) });
   const html = await r.text();
-  if (html.includes("ВТБ Смарт-сделка")) {
+  if (html.includes("<title>ВТБ Гарант</title>")) {
     console.log(`Уже запущено: ${url}`);
     printAddresses();
     process.exit(0);

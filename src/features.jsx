@@ -9,7 +9,7 @@ import {dealTitle} from './deal-names.js';
 export function InviteQR({url,notify}) {
   const [qr,setQR]=useState('');
   useEffect(()=>{let active=true;QRCode.toDataURL(url,{width:220,margin:2,errorCorrectionLevel:'M'}).then(v=>active&&setQR(v));return()=>{active=false}},[url]);
-  return <><div className="invite-qr">{qr&&<img src={qr} width="180" height="180" alt="QR-код со ссылкой на сделку"/>}<div><strong>Пригласите заказчика</strong><p>Ссылка открывает условия, этапы и материалы</p></div></div><Button variant="secondary" icon={Share2} onClick={async()=>{try{if(navigator.share)await navigator.share({title:'Смарт-сделка',url});else{await navigator.clipboard.writeText(url);notify('Ссылка скопирована – вставьте её в сообщение')}}catch(e){if(e.name!=='AbortError')notify('Используйте кнопку копирования ссылки')}}}>Поделиться</Button></>;
+  return <><div className="invite-qr">{qr&&<img src={qr} width="180" height="180" alt="QR-код со ссылкой на сделку"/>}<div><strong>Пригласите заказчика</strong><p>Ссылка открывает условия, этапы и материалы</p></div></div><Button variant="secondary" icon={Share2} onClick={async()=>{try{if(navigator.share)await navigator.share({title:'ВТБ Гарант',url});else{await navigator.clipboard.writeText(url);notify('Ссылка скопирована – вставьте её в сообщение')}}catch(e){if(e.name!=='AbortError')notify('Используйте кнопку копирования ссылки')}}}>Поделиться</Button></>;
 }
 export function JoinDeal({deals,onClose,navigate,switchRole}) {
   const [value,setValue]=useState(''),[error,setError]=useState('');

@@ -280,7 +280,7 @@ export default function App() {
           >
             <span className="brand-bank"><BankMark />ВТБ</span>
             <span className="brand-divider" />
-            <span>Смарт-сделка</span>
+            <span>Гарант</span>
           </button>
           <div className="workspace-label">Сервисы для самозанятых</div>
           <nav aria-label="Основная навигация">
@@ -332,8 +332,8 @@ export default function App() {
         <div className="app-main">
           <header className="topbar">
             <div className="topbar-left">
-              <button className="mobile-brand" onClick={() => navigate("")} aria-label="ВТБ Смарт-сделка – на главную">
-                <Avatar name={role === "executor" ? "Алина Игнатова" : clientName} /><span><strong>{role === "executor" ? "Алина Игнатова" : clientName}</strong><small>Смарт-сделка</small></span><BankMark />
+              <button className="mobile-brand" onClick={() => navigate("")} aria-label="ВТБ Гарант – на главную">
+                <Avatar name={role === "executor" ? "Алина Игнатова" : clientName} /><span><strong>{role === "executor" ? "Алина Игнатова" : clientName}</strong><small>Гарант</small></span><BankMark />
               </button>
               <IconButton icon={CircleHelp} label="О сервисе" className="mobile-help" onClick={() => setHelp(true)} />
               <IconButton
@@ -401,8 +401,8 @@ export default function App() {
             )}
           </main>
           <footer className="page-footer">
-            <span>ВТБ Смарт-сделка</span>
-            <span>Сервис для самозанятых</span>
+            <span>ВТБ Гарант</span>
+            <span>Управление проектными сделками и защищённые расчёты</span>
           </footer>
           <nav className="mobile-nav" aria-label="Мобильная навигация">
             {nav.map(([id, label, Icon]) => {
@@ -468,16 +468,15 @@ export default function App() {
         </Modal>
       )}
       {help && (
-        <Modal title="О сервисе" onClose={() => setHelp(false)}>
+        <Modal title="О сервисе ВТБ Гарант" onClose={() => setHelp(false)}>
           <p>
-            Настройте бриф и этапы под свою услугу: съёмку, ведение события,
-            декор, торт или свадебный образ. Согласуйте условия с клиентом,
-            передайте материалы, примите результат и завершите расчёт
+            Управление проектными сделками и защищённые расчёты. Исполнитель
+            приглашает заказчика, настраивает бриф и этапы, а стороны согласуют
+            условия, передают материалы и принимают результат.
           </p>
           <div className="notice">
             <span>
-              Реальные списания, кредитование и отправка данных в ВТБ
-              пока недоступны
+              Резервирование и выплаты в этой версии демонстрационные.
             </span>
           </div>
           <p>
@@ -497,7 +496,7 @@ export default function App() {
                 );
                 const a = document.createElement("a");
                 a.href = url;
-                a.download = "vtb-smart-deal.json";
+                a.download = "vtb-garant.json";
                 a.click();
                 URL.revokeObjectURL(url);
                 notify("Сделки экспортированы, вложения остаются в браузере");
@@ -616,7 +615,7 @@ function Home() {
         })}
         title={
           role === "executor"
-            ? "Мои смарт-сделки"
+            ? "Мои проектные сделки"
             : "Все проекты под контролем"
         }
         description={
@@ -669,7 +668,7 @@ function Home() {
         <div className="hero-copy">
           <span className="hero-label">
             <GitBranch size={16} aria-hidden="true" />
-            СМАРТ-КОНТРАКТ ДЛЯ ВАШЕЙ РАБОТЫ
+            ПРОЕКТНЫЕ СДЕЛКИ И ЗАЩИЩЁННЫЕ РАСЧЁТЫ
           </span>
           <h2>
             От первого брифа
@@ -1335,7 +1334,7 @@ function Builder({ id, isRevision = false }) {
     <div className="builder-page" data-step={step}>
       <button className="back-link mobile-only" onClick={() => navigate("deals")}><ChevronLeft size={18} aria-hidden="true" />К сделкам</button>
       <PageHeading
-        eyebrow="КОНСТРУКТОР СМАРТ-КОНТРАКТА"
+        eyebrow="КОНСТРУКТОР ПРОЕКТНОЙ СДЕЛКИ"
         title={revisionMode ? 'Изменение условий' : 'Соберите свои правила работы'}
         description={revisionMode ? 'До согласия клиента продолжают действовать прежние условия' : 'Клиент увидит этапы, сроки и платежи до согласования'}
       >

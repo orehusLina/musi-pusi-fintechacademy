@@ -48,7 +48,7 @@ const photo = (n) => ({
 try {
   await page.goto(base);
   await page
-    .getByRole("heading", { name: "Мои смарт-сделки" })
+    .getByRole("heading", { name: "Мои проектные сделки" })
     .waitFor();
   checks.push("desktop overview");
   await page.goto(base + "/#/briefs");
