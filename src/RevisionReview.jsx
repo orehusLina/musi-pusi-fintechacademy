@@ -5,6 +5,7 @@ import {revisionChanges} from './revisions.js';
 
 export function ContractTerms({terms}) {
   return <>
+    {terms.description && <p>{terms.description}</p>}
     <dl className="details-list">
       <div><dt>Стоимость</dt><dd>{money(terms.price)}</dd></div>
       <div><dt>Начало проекта</dt><dd>{fullDate(terms.startDate)}</dd></div>

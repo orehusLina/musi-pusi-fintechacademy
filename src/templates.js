@@ -19,7 +19,7 @@ export function draftFromTemplate(template, db, submission, now = today()) {
   const eventDate = submission?.values?.[dateField?.id];
   const draft = shiftProjectDates(structuredClone(template), {startDate: now});
   return {
-    ...draft, id: uid(), name: 'Новая сделка', displayName: undefined,
+    ...draft, id: uid(), name: 'Новая сделка', description: '', displayName: undefined,
     client: submission?.client || 'Алина Орехова',
     clientId: resolveClientId(db.deals, submission?.client || 'Алина Орехова'),
     executor: 'Алина Игнатова', executorId: 'elena',
@@ -27,6 +27,7 @@ export function draftFromTemplate(template, db, submission, now = today()) {
     briefId: submission?.briefId || db.briefs[0]?.id,
     briefValues: structuredClone(submission?.values || {}),
     briefSnapshot: structuredClone(submission?.briefSnapshot || null),
+    briefCompletedAt: submission?.date,
     events: [], versions: [], revisionDraft: null, pendingRevision: null, revisionHistory: [],
     acceptedAt: undefined, acceptedBy: undefined,
     stages: draft.stages.map(stage => ({

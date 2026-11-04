@@ -1,8 +1,8 @@
-import { uid, today, validateDeal, paymentKopecks, deadline, fullDate, money } from './model.js';
+import { uid, today, validateDeal, paymentKopecks, deadline, fullDate, money, needsDealBrief } from './model.js';
 
 const clone = value => structuredClone(value);
 const stageKeys = ['id','name','type','owner','comment','fields','deps','deadline','payment'];
-const dealKeys = ['name','group','client','clientId','executor','executorId','category','price','startDate','endDate','briefId','briefSnapshot','briefValues'];
+const dealKeys = ['name','description','group','client','clientId','executor','executorId','category','price','startDate','endDate','briefId','briefSnapshot','briefValues'];
 const pick = (item, keys) => Object.fromEntries(keys.map(key => [key, clone(item[key])]));
 const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 const timestamp = () => new Date().toISOString();
@@ -18,8 +18,9 @@ export function termsOf(deal) {
   return {...pick(deal, dealKeys), stages: deal.stages.map(stage => pick(stage, stageKeys))};
 }
 
-export function acceptInitialTerms(deal, clientId) {
+export function acceptInitialTerms(deal, clientId, brief = deal.briefSnapshot) {
   if (deal.status !== 'sent' || clientId !== deal.clientId) throw new Error('Эти условия недоступны для согласования');
+  if (needsDealBrief(deal, brief)) throw new Error('Сначала заполните бриф сделки');
   const at = timestamp();
   return {...deal, status: 'active', acceptedAt: at, acceptedBy: deal.client,
     versions: [{number: deal.version, acceptedAt: at, acceptedBy: deal.client, terms: termsOf(deal)}]};
@@ -114,6 +115,7 @@ export function revisionChanges(deal, terms) {
   const changes = [];
   if (Number(deal.price) !== Number(terms.price)) changes.push(`Стоимость: ${money(deal.price)} → ${money(terms.price)}`);
   if (deal.name !== terms.name) changes.push(`Название: ${deal.name} → ${terms.name}`);
+  if ((deal.description || '') !== (terms.description || '')) changes.push('Изменилось описание работ');
   if (deal.startDate !== terms.startDate) changes.push(`Начало: ${fullDate(deal.startDate)} → ${fullDate(terms.startDate)}`);
   if (deal.endDate !== terms.endDate) changes.push(`Дата события: ${fullDate(deal.endDate)} → ${fullDate(terms.endDate)}`);
   for (const old of deal.stages) {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialData} from '../src/seed.js';
-import {today, shiftDays, deadline, paidAmount, paymentAmount, validateDeal, visibleDeals} from '../src/model.js';
+import {today, shiftDays, deadline, paidAmount, paymentAmount, validateDeal, visibleDeals, completeDealBrief} from '../src/model.js';
 import {migrateParticipants, invitationTarget, resolveClientId} from '../src/participants.js';
 import {draftFromTemplate, shiftProjectDates} from '../src/templates.js';
 import {revisionDraft, proposeRevision, acceptRevision, declineRevision, withdrawRevision, termsOf, acceptInitialTerms} from '../src/revisions.js';
@@ -104,6 +104,25 @@ test('first acceptance keeps the agreed project start date and an immutable term
   assert.equal(next.startDate,original.startDate);
   assert.equal(next.versions[0].terms.startDate,original.startDate);
   assert.throws(()=>acceptInitialTerms(next,original.clientId));
+});
+
+test('only the invited client can complete the selected brief once before accepting terms', () => {
+  const brief = { id: 'request', fields: [{ id: 'name', type: 'text', required: true }] };
+  const deal = {
+    ...sample(), status: 'sent', description: 'Оформление площадки',
+    briefId: brief.id, briefSnapshot: brief, briefValues: {},
+  };
+
+  assert.throws(() => acceptInitialTerms(deal, deal.clientId), /Сначала заполните бриф/);
+  assert.throws(() => completeDealBrief(deal, 'another-client', { name: 'Клиент' }), /Бриф недоступен/);
+  assert.throws(() => completeDealBrief(deal, deal.clientId, { name: '  ' }), /обязательные поля/);
+
+  const answered = completeDealBrief(deal, deal.clientId, { name: 'Клиент', unrelated: 'ignored' });
+  assert.deepEqual(answered.briefValues, { name: 'Клиент' });
+  assert.throws(() => completeDealBrief(answered, deal.clientId, { name: 'Повтор' }), /Бриф недоступен/);
+  const accepted = acceptInitialTerms(answered, deal.clientId);
+  assert.deepEqual(accepted.versions[0].terms.briefValues, { name: 'Клиент' });
+  assert.equal(accepted.versions[0].terms.description, deal.description);
 });
 
 test('legacy clients receive separate cabinets and correct direct invitations',()=>{

@@ -176,7 +176,7 @@ try {
       .isDisabled(),
     true,
   );
-  await page.getByRole("checkbox", { name: /Я ознакомилась/ }).check();
+  await page.getByRole("checkbox", { name: "Я принимаю условия сделки" }).check();
   await page
     .getByRole("button", { name: "Согласовать условия", exact: true })
     .click();

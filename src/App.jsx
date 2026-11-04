@@ -78,6 +78,8 @@ import {
   blankField,
   blankStage,
   fieldsErrors,
+  needsDealBrief,
+  completeDealBrief,
   validateDeal,
   roadmapLevels,
   visibleDeals,
@@ -1169,6 +1171,47 @@ function BriefPage({ id }) {
   );
 }
 
+function DealBriefForm({ brief, onSubmit }) {
+  const [values, setValues] = useState({});
+  const [errors, setErrors] = useState({});
+  const [message, setMessage] = useState("");
+
+  function submit(event) {
+    event.preventDefault();
+    const issues = fieldsErrors(brief.fields, values);
+    setErrors(issues);
+    if (Object.keys(issues).length) {
+      document.getElementById(`field-${Object.keys(issues)[0]}`)?.focus();
+      return;
+    }
+    try {
+      onSubmit(values);
+    } catch (error) {
+      setMessage(error.message);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} noValidate>
+      {brief.description && <p>{brief.description}</p>}
+      {brief.fields.map(field => (
+        <DynamicField
+          key={field.id}
+          field={field}
+          value={values[field.id]}
+          error={errors[field.id]}
+          onChange={value => {
+            setValues(previous => ({ ...previous, [field.id]: value }));
+            setErrors(previous => ({ ...previous, [field.id]: "" }));
+          }}
+        />
+      ))}
+      {message && <p className="error-box" role="alert">{message}</p>}
+      <Button type="submit" icon={Send}>Передать бриф исполнителю</Button>
+    </form>
+  );
+}
+
 function BriefAnswers({ brief, values }) {
   return (
     <div className="builder-answers">
@@ -1410,6 +1453,11 @@ function Builder({ id, isRevision = false }) {
                 }
               />
             </div>
+            <TextArea
+              label="Описание сделки"
+              value={draft.description || ""}
+              onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+            />
             <div className="section-divider" />
             <Select
               label="Бриф для этой сделки"
@@ -1421,6 +1469,7 @@ function Builder({ id, isRevision = false }) {
                   briefId: e.target.value,
                   briefValues: {},
                   briefSnapshot: null,
+                  briefCompletedAt: undefined,
                 })
               }
             >
@@ -1817,6 +1866,7 @@ function Builder({ id, isRevision = false }) {
               title={draft.name}
               description={`Клиент: ${draft.client} · ${money(draft.price)}`}
             />
+            {draft.description && <p>{draft.description}</p>}
             <div className="notice">
               <Eye size={21} />
               <span>
@@ -1948,15 +1998,19 @@ function DealPage({ id, stageId }) {
     done = deal.stages.filter(isDone).length,
     paid = paidAmount(deal),
     brief = deal.briefSnapshot || db.briefs.find((b) => b.id === deal.briefId);
+  const briefPending = deal.status === "sent" && needsDealBrief(deal, brief);
+  function saveDealBrief(values) {
+    updateDeal(id, current => event(completeDealBrief(current, clientId, values, brief), "Клиент заполнил бриф сделки"));
+    notify("Бриф передан исполнителю");
+  }
   function acceptContract() {
-    if (!agree) return;
-    updateDeal(id, (d) =>
-      event(
-        acceptInitialTerms(d,clientId),
-        "Клиент согласовал условия сделки",
-      ),
-    );
-    notify("Условия согласованы – можно работать по этапам");
+    if (!agree || role !== "client") return;
+    try {
+      updateDeal(id, d => event(acceptInitialTerms(d, clientId, brief), "Клиент согласовал условия сделки"));
+      notify("Условия согласованы – можно работать по этапам");
+    } catch (error) {
+      notify(error.message);
+    }
   }
   const complete = done === deal.stages.length && paid === Number(deal.price);
   return (
@@ -2004,7 +2058,8 @@ function DealPage({ id, stageId }) {
             <p>
               Этапы, стоимость, сроки и обязательные материалы доступны ниже – работа начнётся после согласия клиента
             </p>
-            {role === "client" && (
+            {briefPending && <p>Перед согласованием заказчик заполняет бриф сделки.</p>}
+            {role === "client" && !briefPending && (
               <label className="check">
                 <input
                   type="checkbox"
@@ -2015,11 +2070,13 @@ function DealPage({ id, stageId }) {
               </label>
             )}
           </div>
-          {role === "client" && (
+          {role === "client" && (briefPending ? (
+            <Button icon={FileText} onClick={() => setTab("conditions")}>Заполнить бриф</Button>
+          ) : (
             <Button disabled={!agree} icon={Check} onClick={acceptContract}>
               Согласовать условия
             </Button>
-          )}
+          ))}
         </Card>
       )}
       {deal.pendingRevision && <Card className="revision-banner"><div><h2>Предложены изменения условий</h2><p>До согласия клиента работа и платежи продолжаются по прежним условиям.</p></div><Button variant="secondary" onClick={()=>setReviewRevision(true)}>{role === 'client' ? 'Рассмотреть изменения' : 'Посмотреть изменения'}</Button></Card>}
@@ -2164,6 +2221,7 @@ function DealPage({ id, stageId }) {
               title="Согласованные условия"
               description={dealStatuses[deal.status]}
             />
+            {deal.description && <p>{deal.description}</p>}
             <dl className="details-list">
               <div>
                 <dt>Исполнитель</dt>
@@ -2224,29 +2282,12 @@ function DealPage({ id, stageId }) {
               title="Ответы из брифа"
               description={brief?.name || "Бриф не выбран"}
             />
-            {Object.keys(deal.briefValues || {}).length ? (
-              brief?.fields.map((f) => (
-                <div className="brief-answer" key={f.id}>
-                  <span>{f.label}</span>
-                  {Array.isArray(deal.briefValues[f.id]) ? (
-                    <div className="attachments">
-                      {deal.briefValues[f.id].map((v, i) =>
-                        typeof v === "string" ? (
-                          <Badge key={i}>{v}</Badge>
-                        ) : (
-                          <Attachment key={i} file={v} />
-                        ),
-                      )}
-                    </div>
-                  ) : (
-                    <strong>{deal.briefValues[f.id] || "Не заполнено"}</strong>
-                  )}
-                </div>
-              ))
+            {briefPending && role === "client" ? (
+              <DealBriefForm key={deal.id} brief={brief} onSubmit={saveDealBrief} />
+            ) : brief && (deal.briefCompletedAt || Object.keys(deal.briefValues || {}).length) ? (
+              <BriefAnswers brief={brief} values={deal.briefValues || {}} />
             ) : (
-              <p className="muted">
-                Ответов пока нет – заполнение брифа доступно по ссылке на анкету
-              </p>
+              <p className="muted">{briefPending ? "Ожидаем ответы заказчика" : "Ответов пока нет"}</p>
             )}
           </Card>
         </div>

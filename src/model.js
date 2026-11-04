@@ -152,7 +152,7 @@ export const blankStage = () => ({
 });
 export function fieldError(field, value) {
   const empty =
-    value == null || value === "" || (Array.isArray(value) && !value.length);
+    value == null || (typeof value === "string" && !value.trim()) || (Array.isArray(value) && !value.length);
   if (empty) return field.required ? "Заполните обязательное поле" : "";
   if (
     ["photo", "file"].includes(field.type) &&
@@ -180,6 +180,26 @@ export const fieldsErrors = (fields, values) =>
   Object.fromEntries(
     fields.map((f) => [f.id, fieldError(f, values[f.id])]).filter(([, e]) => e),
   );
+
+export function needsDealBrief(deal, brief = deal.briefSnapshot) {
+  return Boolean(brief?.fields.length && !deal.briefCompletedAt && !Object.keys(deal.briefValues || {}).length);
+}
+
+export function completeDealBrief(deal, clientId, values, brief = deal.briefSnapshot) {
+  if (deal.status !== "sent" || deal.clientId !== clientId || brief?.id !== deal.briefId || !needsDealBrief(deal, brief)) {
+    throw new Error("Бриф недоступен для заполнения");
+  }
+  const answers = Object.fromEntries(brief.fields.map(field => [field.id, values[field.id]]));
+  if (Object.keys(fieldsErrors(brief.fields, answers)).length) {
+    throw new Error("Проверьте обязательные поля брифа");
+  }
+  return {
+    ...deal,
+    briefSnapshot: structuredClone(brief),
+    briefValues: structuredClone(answers),
+    briefCompletedAt: new Date().toISOString(),
+  };
+}
 export function validateDeal(deal, {dateFloor = deal.status === 'draft' ? today() : null} = {}) {
   const errors = [];
   if (!deal.name.trim()) errors.push("Укажите название сделки");
