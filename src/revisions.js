@@ -11,7 +11,7 @@ const withRuntime = (deal, terms) => ({...terms, stages: terms.stages.map(stage 
   ...clone(deal.stages.find(item => item.id === stage.id) || {}), ...pick(stage, stageKeys),
 }))});
 
-export const hasStageActivity = stage => Boolean(stage && (stage.status !== 'pending' || stage.paid || stage.funds === 'reserved' ||
+export const hasStageActivity = stage => Boolean(stage && (stage.status !== 'pending' || stage.paid || stage.funds ||
   stage.dispute?.status === 'open' || Object.values(stage.values || {}).some(value => Array.isArray(value) ? value.length : value != null && value !== '')));
 
 export function termsOf(deal) {

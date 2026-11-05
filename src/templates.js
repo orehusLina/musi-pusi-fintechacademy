@@ -33,6 +33,7 @@ export function draftFromTemplate(template, db, submission, now = today()) {
     stages: draft.stages.map(stage => ({
       ...stage, status: 'pending', paid: false, values: {}, note: '',
       funds: undefined, paymentMethod: undefined, paymentBank: undefined,
+      reservedKopecks: undefined, payoutKopecks: undefined, refundedKopecks: undefined,
       completedDate: undefined, dispute: undefined,
     })),
   };

@@ -2,6 +2,7 @@ import React, {useState} from 'react';
 import {Modal, Button, TextArea} from './ui.jsx';
 import {money, fullDate, deadlineText, paymentAmount, actionTypes, fieldTypes} from './model.js';
 import {revisionChanges} from './revisions.js';
+import {paymentConditionLabel} from './protection.js';
 
 export function ContractTerms({terms}) {
   return <>
@@ -20,7 +21,7 @@ export function ContractTerms({terms}) {
       <p className="small muted">Выполняет {stage.owner === 'executor' ? 'исполнитель' : 'клиент'} · {deadlineText(terms,stage)}</p>
       <p className="small">{stage.deps.length ? `Начало после завершения этапов и связанной оплаты: ${stage.deps.map(id => terms.stages.find(item => item.id === id)?.name || id).join('; ')}` : 'Можно начать без ожидания других этапов'}</p>
       {!!stage.fields.length && <p className="small">Материалы: {stage.fields.map(field => `${field.label} (${fieldTypes[field.type]}${field.required ? ', обязательно' : ''}${['photo','file'].includes(field.type) ? `, минимум файлов: ${field.min || 1}` : ''}${['select','multiselect'].includes(field.type) ? `, варианты: ${field.options}` : ''}; заполняет ${field.role === 'executor' ? 'исполнитель' : 'клиент'})`).join('; ')}</p>}
-      <p>{stage.payment.mode === 'none' ? 'Без оплаты' : `${money(paymentAmount(terms,stage))} · ${stage.payment.trigger === 'before' ? 'до начала работы' : stage.payment.trigger === 'delivery' ? 'после передачи результата' : 'после приёмки'}`}</p>
+      <p>{stage.payment.mode === 'none' ? 'Без оплаты' : `${money(paymentAmount(terms,stage))} · ${paymentConditionLabel(stage).toLowerCase()}`}</p>
     </section>)}
   </>;
 }

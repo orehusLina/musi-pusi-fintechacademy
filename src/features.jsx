@@ -2,7 +2,7 @@ import React,{useEffect,useState} from 'react';
 import QRCode from 'qrcode';
 import {Bell,Link,Share2,AlertCircle,Clock3,ArrowRight} from 'lucide-react';
 import {Modal,Button,Input,Select,TextArea,DynamicField,Attachment,Badge,Card} from './ui.jsx';
-import {money,fullDate,today,paidAmount} from './model.js';
+import {money,fullDate,today,outstandingAmount} from './model.js';
 import {hasDispute,isReserved,reservedAmount,frozenAmount,openDispute,replyDispute,closeDispute} from './protection.js';
 import {invitationTarget} from './participants.js';
 import {dealTitle} from './deal-names.js';
@@ -28,7 +28,7 @@ export function EventFeed({events,read=[],onOpen}) {
 }
 export function FundsSummary({deal}) {
   const reserved=reservedAmount(deal),frozen=frozenAmount(deal);
-  return <Card className="funds-summary"><div><span><strong>Деньги по сделке</strong><small>Резерв, выплаты и предстоящие платежи</small></span></div><dl><div><dt>В резерве</dt><dd>{money(reserved)}</dd></div><div><dt>Из них приостановлено из-за спора</dt><dd>{money(frozen)}</dd></div><div><dt>Ещё не внесено</dt><dd>{money(Math.max(0,Number(deal.price)-reserved-paidAmount(deal)))}</dd></div></dl></Card>;
+  return <Card className="funds-summary"><div><span><strong>Деньги по сделке</strong><small>Резерв, выплаты и предстоящие платежи</small></span></div><dl><div><dt>В резерве</dt><dd>{money(reserved)}</dd></div><div><dt>Из них приостановлено из-за спора</dt><dd>{money(frozen)}</dd></div><div><dt>Ещё не внесено</dt><dd>{money(outstandingAmount(deal))}</dd></div></dl></Card>;
 }
 const reasons=['Результат не соответствует условиям','Нарушен срок','Не удалось согласовать доработку'];
 export function DisputePanel({deal,stage,role,updateDeal,event,notify,onCancel}) {

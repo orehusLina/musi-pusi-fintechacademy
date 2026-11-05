@@ -52,23 +52,33 @@ export const paymentKopecks = (deal, stage) =>
       ? Math.round((kopecks(deal.price) * Number(stage.payment.value)) / 100)
       : kopecks(stage.payment.value);
 export const paymentAmount = (deal, stage) => paymentKopecks(deal, stage) / 100;
+export const commissionKopecks = (amount) => Math.round(amount / 100);
+export const paidKopecks = (deal, stage) => stage.payoutKopecks ?? (stage.paid ? paymentKopecks(deal, stage) : 0);
+export const isPaymentSettled = (stage) => Boolean(stage.paid || stage.funds === "refunded" || stage.funds === "split");
 export const paidAmount = (deal) =>
-  deal.stages.reduce(
-    (sum, s) => sum + (s.paid ? paymentKopecks(deal, s) : 0),
-    0,
-  ) / 100;
+  deal.stages.reduce((sum, stage) => sum + paidKopecks(deal, stage), 0) / 100;
+export const payoutAmount = (deal) => deal.stages.reduce((sum, stage) => {
+  const paid = paidKopecks(deal, stage);
+  return sum + paid - commissionKopecks(paid);
+}, 0) / 100;
+export const outstandingAmount = (deal, { includeReserved = false, deductCommission = false } = {}) =>
+  deal.stages.reduce((sum, stage) => {
+    if (isPaymentSettled(stage) || (!includeReserved && stage.funds === "reserved")) return sum;
+    const amount = paymentKopecks(deal, stage);
+    return sum + amount - (deductCommission ? commissionKopecks(amount) : 0);
+  }, 0) / 100;
 export const isDone = (stage) => stage.status === "accepted" && stage.dispute?.status !== "open";
 export const depsReady = (deal, stage) =>
   stage.deps.every((id) =>
     deal.stages.some(
-      (s) => s.id === id && isDone(s) && (s.payment.mode === "none" || s.paid || (s.funds === "reserved" && s.payment.trigger === "before")),
+      (s) => s.id === id && isDone(s) && (s.payment.mode === "none" || isPaymentSettled(s) || (s.funds === "reserved" && s.payment.trigger === "before")),
     ),
   );
 export const isAvailable = (deal, stage) =>
   deal.status === "active" && stage.dispute?.status !== "open" && depsReady(deal, stage);
 export const statusLabel = (deal, stage) =>
   stage.dispute?.status === "open" ? "Открыт спор" : stage.funds === "reserved" && stage.status === "accepted" ? "Средства в резерве" : stage.status === "accepted"
-    ? stage.payment.mode !== "none" && !stage.paid
+    ? stage.payment.mode !== "none" && !isPaymentSettled(stage)
       ? "Ожидает оплаты"
       : "Завершён"
     : stage.status === "review"
@@ -204,7 +214,7 @@ export function validateDeal(deal, {dateFloor = deal.status === 'draft' ? today(
   const errors = [];
   if (!deal.name.trim()) errors.push("Укажите название сделки");
   if (!deal.client.trim()) errors.push("Укажите имя клиента");
-  if (!Number.isFinite(Number(deal.price)) || kopecks(deal.price) <= 0)
+  if (!Number.isSafeInteger(kopecks(deal.price)) || kopecks(deal.price) <= 0)
     errors.push("Укажите стоимость больше нуля");
   if (!deal.stages.length) errors.push("Добавьте хотя бы один этап");
   if (deal.startDate && deal.endDate && deal.startDate > deal.endDate)
@@ -243,8 +253,7 @@ export function validateDeal(deal, {dateFloor = deal.status === 'draft' ? today(
     deal.stages.some(
       (s) =>
         s.payment.mode !== "none" &&
-        (!Number.isFinite(Number(s.payment.value)) ||
-          Number(s.payment.value) <= 0),
+        (!Number.isSafeInteger(paymentKopecks(deal, s)) || paymentKopecks(deal, s) <= 0),
     )
   )
     errors.push("Укажите положительную сумму каждого платежа");
@@ -327,7 +336,7 @@ export const visibleDeals = (deals, role, clientId = 'anna') =>
 export function settleDeal(deal) {
   return deal.status === "active" &&
     deal.stages.length > 0 &&
-    deal.stages.every((s) => isDone(s) && (s.payment.mode === "none" || s.paid))
+    deal.stages.every((s) => isDone(s) && (s.payment.mode === "none" || isPaymentSettled(s)))
     ? { ...deal, status: "completed" }
     : deal;
 }

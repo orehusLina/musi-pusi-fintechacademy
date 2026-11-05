@@ -68,6 +68,11 @@ import {
   paymentAmount,
   paymentKopecks,
   paidAmount,
+  payoutAmount,
+  outstandingAmount,
+  commissionKopecks,
+  paidKopecks,
+  isPaymentSettled,
   isDone,
   isAvailable,
   statusLabel,
@@ -104,7 +109,7 @@ import {
 } from "./ui.jsx";
 
 import { InviteQR, JoinDeal, Notifications, EventFeed, FundsSummary, DisputePanel } from "./features.jsx";
-import { hasDispute, isReserved, reservedAmount, frozenAmount, reserveStage, releaseStage } from "./protection.js";
+import { hasDispute, isReserved, reservedAmount, frozenAmount, reserveStage, releaseStage, payStage, canFundStage, canPayStage, canReleaseStage, paymentStatus, paymentConditionLabel } from "./protection.js";
 
 const Context = createContext();
 const useApp = () => useContext(Context);
@@ -597,8 +602,8 @@ function Home() {
   const agreedDeals = deals.filter((d) =>
     ["active", "completed"].includes(d.status),
   );
-  const total = agreedDeals.reduce((sum, d) => sum + Number(d.price), 0),
-    paid = agreedDeals.reduce((sum, d) => sum + paidAmount(d), 0);
+  const paid = agreedDeals.reduce((sum, d) => sum + (role === "executor" ? payoutAmount(d) : paidAmount(d)), 0);
+  const remaining = agreedDeals.reduce((sum, d) => sum + outstandingAmount(d, { includeReserved: true, deductCommission: role === "executor" }), 0);
   const tasks = deals
     .flatMap((d) =>
       d.stages
@@ -651,7 +656,7 @@ function Home() {
           label={
             role === "executor" ? "Ожидаемые поступления" : "Осталось оплатить"
           }
-          value={money(total - paid)}
+          value={money(remaining)}
           hint="По согласованным условиям"
           icon={ArrowUpRight}
         />
@@ -1588,9 +1593,13 @@ function Builder({ id, isRevision = false }) {
                 <Select
                   label="Тип этапа"
                   value={stage.type}
-                  onChange={(e) =>
-                    updateStage({ ...stage, type: e.target.value })
-                  }
+                  onChange={(e) => {
+                    const type = e.target.value;
+                    updateStage({
+                      ...stage, type,
+                      payment: type === "payment" ? { ...stage.payment, trigger: "before" } : stage.payment,
+                    });
+                  }}
                 >
                   {Object.entries(actionTypes).map(([id, label]) => (
                     <option key={id} value={id}>
@@ -1822,7 +1831,7 @@ function Builder({ id, isRevision = false }) {
                         })
                       }
                     />
-                    <Select
+                    {stage.type === "payment" ? <p className="small muted">{paymentConditionLabel(stage)}</p> : <Select
                       label="Когда оплачивать"
                       value={stage.payment.trigger}
                       onChange={(e) =>
@@ -1840,7 +1849,7 @@ function Builder({ id, isRevision = false }) {
                         После передачи результата
                       </option>
                       <option value="acceptance">После приёмки</option>
-                    </Select>
+                    </Select>}
                     <div className="calculated-payment">
                       <span>К оплате по этапу</span>
                       <strong>{money(paymentAmount(draft, stage))}</strong>
@@ -1995,8 +2004,9 @@ function DealPage({ id, stageId }) {
       </Empty>
     );
   const selectedStage = deal.stages.find((s) => s.id === selected),
+    paymentStage = deal.stages.find((s) => s.id === payment),
     done = deal.stages.filter(isDone).length,
-    paid = paidAmount(deal),
+    paid = role === "executor" ? payoutAmount(deal) : paidAmount(deal),
     brief = deal.briefSnapshot || db.briefs.find((b) => b.id === deal.briefId);
   const briefPending = deal.status === "sent" && needsDealBrief(deal, brief);
   function saveDealBrief(values) {
@@ -2012,7 +2022,7 @@ function DealPage({ id, stageId }) {
       notify(error.message);
     }
   }
-  const complete = done === deal.stages.length && paid === Number(deal.price);
+  const complete = deal.status === "completed";
   return (
     <>
       <button className="back-link" onClick={() => navigate("deals")}>
@@ -2254,19 +2264,16 @@ function DealPage({ id, stageId }) {
                   <div>
                     <strong>{s.name}</strong>
                     <small>
-                      {s.payment.trigger === "before"
-                        ? "До начала работы"
-                        : s.payment.trigger === "delivery"
-                          ? "После передачи результата"
-                          : "После приёмки"}
+                      {paymentConditionLabel(s)}
                       {s.payment.mode === "percent"
                         ? ` · ${s.payment.value}%`
                         : ""}
+                      {s.deadline.mode !== "none" && ` · ${deadlineText(deal, s)}`}
                     </small>
                   </div>
                   <strong>{money(paymentAmount(deal, s))}</strong>
                   <Badge tone={s.paid ? "green" : "neutral"}>
-                    {hasDispute(s) ? "Спор – выплата приостановлена" : isReserved(s) ? "В резерве" : s.paid ? "Выплачено" : "Предстоит"}
+                    {paymentStatus(deal, s)}
                   </Badge>
                 </div>
               ))}
@@ -2337,10 +2344,11 @@ function DealPage({ id, stageId }) {
           onPay={() => setPayment(selectedStage.id)}
         />
       )}
-      {payment && (
+      {paymentStage && (
         <PaymentModal
+          key={paymentStage.id}
           deal={deal}
-          stage={deal.stages.find((s) => s.id === payment)}
+          stage={paymentStage}
           onClose={() => setPayment(null)}
         />
       )}
@@ -2452,17 +2460,7 @@ function StageDrawer({ deal, stage, onClose, onPay }) {
     reviewer = !owner,
     editable = available && stage.status === "pending",
     amount = paymentAmount(deal, stage),
-    paymentDue =
-      available &&
-      !stage.paid &&
-      !isReserved(stage) &&
-      stage.payment.mode !== "none" &&
-      (stage.type === "payment" ||
-        stage.payment.trigger === "before" ||
-        (stage.payment.trigger === "delivery" &&
-          ["review", "accepted"].includes(stage.status)) ||
-        (stage.payment.trigger === "acceptance" &&
-          stage.status === "accepted"));
+    paymentDue = canPayStage(deal, stage);
   function save() {
     const ownFields = stage.fields.filter((f) => f.role === role),
       e = fieldsErrors(ownFields, values);
@@ -2520,25 +2518,38 @@ function StageDrawer({ deal, stage, onClose, onPay }) {
     onClose();
   }
   function accept() {
-    updateDeal(deal.id, (d) =>
-      event(
-        {
+    try {
+      const updated = updateDeal(deal.id, d => {
+        const current = d.stages.find(s => s.id === stage.id);
+        if (!current || current.status !== "review" || current.owner === role || !isAvailable(d, current)) {
+          throw new Error("Этап сейчас недоступен для приёмки");
+        }
+        const accepted = event({
           ...d,
-          stages: d.stages.map((s) =>
-            s.id === stage.id
-              ? { ...s, status: "accepted", completedDate: today(), ...(isReserved(s) ? {paid:true,funds:"released"} : {}) }
-              : s,
-          ),
-        },
-        `Этап «${stage.name}» принят${isReserved(stage) ? " – резерв перечислен исполнителю" : ""}`,
-      ),
-    );
-    notify(
-      stage.payment.mode !== "none" && !stage.paid && !isReserved(stage)
-        ? "Результат принят – доступна оплата этапа"
-        : "Этап завершён",
-    );
-    onClose();
+          stages: d.stages.map(s => s.id === stage.id ? { ...s, status: "accepted", completedDate: today() } : s),
+        }, `Этап «${current.name}» принят`);
+        return isReserved(current) ? releasePayment(accepted) : accepted;
+      });
+      const current = updated.stages.find(s => s.id === stage.id);
+      notify(canPayStage(updated, current) ? "Результат принят – доступна оплата этапа" : "Этап завершён");
+      onClose();
+    } catch (error) {
+      setMessage(error.message);
+    }
+  }
+  function releasePayment(currentDeal) {
+    const next = releaseStage(currentDeal, stage.id);
+    const released = next.stages.find(item => item.id === stage.id);
+    return event(next, `Выплата ${money(paidKopecks(next, released) / 100)} по этапу «${released.name}» подтверждена`);
+  }
+  function confirmRelease() {
+    try {
+      updateDeal(deal.id, releasePayment);
+      notify("Резерв перечислен исполнителю");
+      onClose();
+    } catch (error) {
+      setMessage(error.message);
+    }
   }
   function rework() {
     if (!note.trim()) {
@@ -2590,7 +2601,7 @@ function StageDrawer({ deal, stage, onClose, onPay }) {
               Передать на приёмку
             </Button>
           )}
-          {stage.status === "review" && reviewer && !hasDispute(stage) && (
+          {stage.status === "review" && reviewer && available && (
             <>
               <Button icon={Check} onClick={accept}>
                 Принять результат
@@ -2605,9 +2616,9 @@ function StageDrawer({ deal, stage, onClose, onPay }) {
               Оплатить {money(amount)}
             </Button>
           )}
-          {role === "client" && available && !stage.paid && !isReserved(stage) && stage.payment.mode !== "none" && !paymentDue && <Button variant="secondary" onClick={onPay}>Зарезервировать {money(amount)}</Button>}
-          {role === "client" && isReserved(stage) && stage.status === "accepted" && !hasDispute(stage) && <Button onClick={() => {updateDeal(deal.id,d=>event(releaseStage(d,stage.id),`Выплата по этапу «${stage.name}» подтверждена`));notify("Резерв перечислен исполнителю");onClose()}}>Разрешить выплату {money(amount)}</Button>}
-          {role === "client" && available && !stage.paid && stage.type !== "payment" && !disputing && <Button variant="danger" icon={AlertCircle} onClick={()=>setDisputing(true)}>Открыть спор</Button>}
+          {role === "client" && canFundStage(deal, stage) && !paymentDue && <Button variant="secondary" onClick={onPay}>Зарезервировать {money(amount)}</Button>}
+          {role === "client" && canReleaseStage(deal, stage) && <Button onClick={confirmRelease}>Разрешить выплату {money(amount)}</Button>}
+          {role === "client" && available && !isPaymentSettled(stage) && stage.type !== "payment" && !disputing && <Button variant="danger" icon={AlertCircle} onClick={()=>setDisputing(true)}>Открыть спор</Button>}
           {paymentDue && role === "executor" && (
             <p className="small muted">
               Клиенту доступен запрос оплаты по этому этапу
@@ -2692,25 +2703,24 @@ function StageDrawer({ deal, stage, onClose, onPay }) {
         </>
       )}
       {stage.payment.mode !== "none" && (
-        <div className="stage-payment">
-          <div>
-            <span>Оплата по этапу</span>
-            <strong>{money(amount)}</strong>
-            <small>
-              {stage.payment.mode === "percent"
-                ? `${stage.payment.value}% от цены сделки · `
-                : ""}
-              {stage.payment.trigger === "before"
-                ? "До начала работы"
-                : stage.payment.trigger === "delivery"
-                  ? "После передачи результата"
-                  : "После приёмки"}
-            </small>
+        <>
+          <div className="stage-payment">
+            <div>
+              <span>Оплата по этапу</span>
+              <strong>{money(amount)}</strong>
+              <small>
+                {stage.payment.mode === "percent"
+                  ? `${stage.payment.value}% от цены сделки · `
+                  : ""}
+                {paymentConditionLabel(stage)}
+              </small>
+            </div>
+            <Badge tone={stage.paid ? "green" : "neutral"}>
+              {paymentStatus(deal, stage)}
+            </Badge>
           </div>
-          <Badge tone={stage.paid ? "green" : "neutral"}>
-            {hasDispute(stage) ? "Выплата приостановлена" : isReserved(stage) ? "В резерве" : stage.paid ? "Оплачено" : "Предстоит"}
-          </Badge>
-        </div>
+          <PaymentBreakdown deal={deal} stage={stage} />
+        </>
       )}
       {message && (
         <div className="error-box" role="alert" tabIndex={-1}>
@@ -2725,48 +2735,57 @@ function StageDrawer({ deal, stage, onClose, onPay }) {
   );
 }
 
+function PaymentBreakdown({ deal, stage }) {
+  const amount = isPaymentSettled(stage) ? paidKopecks(deal, stage) : paymentKopecks(deal, stage);
+  const fee = commissionKopecks(amount);
+  return (
+    <dl className="details-list compact payment-breakdown">
+      <div><dt>{isPaymentSettled(stage) ? "Сумма выплаты" : "Сумма платежа"}</dt><dd>{money(amount / 100)}</dd></div>
+      <div><dt>Комиссия исполнителя (1%)</dt><dd>{money(fee / 100)}</dd></div>
+      <div><dt>Исполнителю после комиссии</dt><dd>{money((amount - fee) / 100)}</dd></div>
+      {stage.refundedKopecks > 0 && <div><dt>Возврат заказчику</dt><dd>{money(stage.refundedKopecks / 100)}</dd></div>}
+    </dl>
+  );
+}
+
 function PaymentModal({ deal, stage, onClose }) {
   const { updateDeal, event, notify, role } = useApp();
-  const [protectedPay,setProtectedPay] = useState(stage.payment.trigger === "acceptance" && stage.status !== "accepted"),
+  const reserveRequired = !canPayStage(deal, stage);
+  const [protectedPay,setProtectedPay] = useState(reserveRequired),
     [bank,setBank] = useState("ВТБ");
   const [method, setMethod] = useState("vtb"),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  const paying = useRef(false);
+  const reserve = reserveRequired || protectedPay;
   async function pay() {
-    if (busy || stage.paid || isReserved(stage) || hasDispute(stage) || !isAvailable(deal,stage) || role !== "client") return;
+    if (paying.current || !canFundStage(deal, stage) || role !== "client") return;
+    paying.current = true;
     setBusy(true);
+    setError("");
     await new Promise((resolve) => setTimeout(resolve, 450));
-    updateDeal(deal.id, (d) => {
-      const current = d.stages.find((s) => s.id === stage.id);
-      if (current.paid || isReserved(current) || hasDispute(current) || !isAvailable(d,current)) return d;
-      if (protectedPay) return event(reserveStage(d,stage.id,method,bank),`Зарезервировано ${money(paymentAmount(d,stage))} по этапу «${stage.name}»`);
-      if (current.payment.trigger === "acceptance" && current.status !== "accepted" && current.type !== "payment") return d;
-      return event(
-        {
-          ...d,
-          stages: d.stages.map((s) =>
-            s.id === stage.id
-              ? {
-                  ...s,
-                  paid: true,
-                  funds: "released",
-                  paymentMethod: method,
-                  paymentBank: bank,
-                  status: s.type === "payment" ? "accepted" : s.status,
-                  completedDate:
-                    s.type === "payment" ? today() : s.completedDate,
-                }
-              : s,
-          ),
-        },
-        `Оплата ${money(paymentAmount(deal, stage))} по этапу «${stage.name}» подтверждена`,
-      );
-    });
-    notify(protectedPay ? "Резерв создан" : "Оплата подтверждена");
-    onClose();
+    try {
+      updateDeal(deal.id, d => {
+        const current = d.stages.find(item => item.id === stage.id);
+        if (!current || d.version !== deal.version || paymentKopecks(d, current) !== paymentKopecks(deal, stage)) {
+          throw new Error("Условия изменились. Откройте оплату заново");
+        }
+        const amount = money(paymentAmount(d, current));
+        return reserve
+          ? event(reserveStage(d, stage.id, method, bank), `Зарезервировано ${amount} по этапу «${current.name}»`)
+          : event(payStage(d, stage.id, method, bank), `Оплата ${amount} по этапу «${current.name}» подтверждена`);
+      });
+      notify(reserve ? "Резерв создан" : "Оплата подтверждена");
+      onClose();
+    } catch (failure) {
+      setError(failure.message);
+      setBusy(false);
+      paying.current = false;
+    }
   }
   return (
     <Modal title="Оплата этапа" onClose={busy ? () => {} : onClose} footer={
-      <Button icon={Check} className="full-width" disabled={busy || stage.paid} onClick={pay}>
+      <Button icon={Check} className="full-width" disabled={busy || !canFundStage(deal, stage)} onClick={pay}>
         {busy ? "Подтверждаем…" : stage.paid ? "Уже оплачено" : "Подтвердить оплату"}
       </Button>
     }>
@@ -2775,7 +2794,7 @@ function PaymentModal({ deal, stage, onClose }) {
         <strong>{money(paymentAmount(deal, stage))}</strong>
         <small>Получатель: {deal.executor}</small>
       </div>
-      <label className="check reserve-toggle"><input type="checkbox" disabled={stage.payment.trigger === "acceptance" && stage.status !== "accepted"} checked={protectedPay} onChange={e=>setProtectedPay(e.target.checked)} />Зарезервировать до приёмки</label>
+      <label className="check reserve-toggle"><input type="checkbox" disabled={busy || reserveRequired} checked={reserve} onChange={e=>setProtectedPay(e.target.checked)} />Зарезервировать до выполнения условия</label>
       <div className="payment-methods">
         <label className={method === "vtb" ? "selected" : ""}>
           <input
@@ -2808,8 +2827,9 @@ function PaymentModal({ deal, stage, onClose }) {
         </label>
       </div>
       {method === "sbp" && <Select label="Банк для оплаты" value={bank} onChange={e=>setBank(e.target.value)}>{["ВТБ","Сбер","Т-Банк","Альфа-Банк","Другой банк"].map(b=><option key={b}>{b}</option>)}</Select>}
-      <dl className="details-list compact payment-breakdown"><div><dt>Сумма этапа</dt><dd>{money(paymentAmount(deal,stage))}</dd></div><div><dt>Комиссия</dt><dd>0 ₽</dd></div><div><dt>Итого</dt><dd>{money(paymentAmount(deal,stage))}</dd></div></dl>
-      {protectedPay && <div className="notice"><span>Резерв имеет отдельный статус – выплата после приёмки результата или разрешения клиента</span></div>}
+      <PaymentBreakdown deal={deal} stage={stage} />
+      {reserve && <div className="notice"><span>Средства останутся в резерве до выполнения условия оплаты.</span></div>}
+      {error && <p className="error-box" role="alert">{error}</p>}
       <div className="notice">
         <span>
           Деньги не списываются. Реквизиты вводить не нужно
@@ -3052,7 +3072,8 @@ function Finance() {
     ["active", "completed"].includes(d.status),
   );
   const total = agreedDeals.reduce((sum, d) => sum + Number(d.price), 0),
-    paid = agreedDeals.reduce((sum, d) => sum + paidAmount(d), 0);
+    paid = agreedDeals.reduce((sum, d) => sum + (role === "executor" ? payoutAmount(d) : paidAmount(d)), 0),
+    remaining = agreedDeals.reduce((sum, d) => sum + outstandingAmount(d, { includeReserved: true, deductCommission: role === "executor" }), 0);
   const payments = agreedDeals.flatMap((d) =>
     d.stages.filter((s) => s.payment.mode !== "none").map((s) => ({ d, s })),
   );
@@ -3101,7 +3122,7 @@ function Finance() {
                 ? "Ожидается по договорам"
                 : "Предстоит по договорам"}
             </span>
-            <strong>{money(total - paid)}</strong>
+            <strong>{money(remaining)}</strong>
           </div>
           <p className="small muted">
             Ожидаемые суммы зависят от выполнения этапов и согласованного
@@ -3119,7 +3140,7 @@ function Finance() {
           {payments.map(({ d, s }) => (
             <button
               className="payment-row"
-              key={s.id}
+              key={`${d.id}/${s.id}`}
               onClick={() => navigate(`deal/${d.id}/${s.id}`)}
             >
               <span className={`tile-icon ${s.paid ? "green" : "blue"}`}>
@@ -3134,7 +3155,7 @@ function Finance() {
               </span>
               <strong>{money(paymentAmount(d, s))}</strong>
               <Badge tone={s.paid ? "green" : "neutral"}>
-                {s.paid ? "Оплачено" : "Предстоит"}
+                {paymentStatus(d, s)}
               </Badge>
               <ChevronRight size={17} />
             </button>
