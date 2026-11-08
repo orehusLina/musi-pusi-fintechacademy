@@ -1,9 +1,9 @@
-import { today, shiftDays, paymentKopecks, isAvailable, isPaymentSettled } from './model.js';
-export const hasDispute = s => s.dispute?.status === 'open';
+import { today, paymentKopecks, isAvailable, isPaymentSettled } from './model.js';
+import { disputeBlocksStage } from './dispute-state.js';
 export const isReserved = stage => stage.funds === 'reserved' && !isPaymentSettled(stage);
-const reserveKopecks = (deal, stage) => stage.reservedKopecks ?? paymentKopecks(deal, stage);
-export const reservedAmount = deal => deal.stages.reduce((sum, stage) => sum + (isReserved(stage) ? reserveKopecks(deal, stage) : 0), 0) / 100;
-export const frozenAmount = deal => deal.stages.reduce((sum, stage) => sum + (isReserved(stage) && hasDispute(stage) ? reserveKopecks(deal, stage) : 0), 0) / 100;
+export const reservedPaymentKopecks = (deal, stage) => isReserved(stage) ? (stage.reservedKopecks ?? paymentKopecks(deal, stage)) : 0;
+export const reservedAmount = deal => deal.stages.reduce((sum, stage) => sum + reservedPaymentKopecks(deal, stage), 0) / 100;
+export const frozenAmount = deal => deal.stages.reduce((sum, stage) => sum + (disputeBlocksStage(stage) ? reservedPaymentKopecks(deal, stage) : 0), 0) / 100;
 
 const paymentConditionMet = stage => stage.type === 'payment' || stage.payment.trigger === 'before' ||
   stage.status === 'accepted' || (stage.payment.trigger === 'delivery' && stage.status === 'review');
@@ -31,7 +31,7 @@ export function paymentStatus(deal, stage) {
   if (stage.funds === 'refunded') return 'Возвращён';
   if (stage.funds === 'split') return 'Частично выплачен и возвращён';
   if (stage.paid) return 'Выплачен';
-  if (hasDispute(stage)) return 'Приостановлен из-за спора';
+  if (disputeBlocksStage(stage)) return 'Приостановлен из-за спора';
   if (canReleaseStage(deal, stage)) return 'Готов к выплате';
   if (isReserved(stage)) return stage.status === 'review' ? 'Ожидает приёмки' : 'Средства зарезервированы';
   return 'Ожидает внесения средств';
@@ -63,7 +63,7 @@ export function settleReservedStage(deal, id, payout) {
   if (!stage || !isReserved(stage) || !isAvailable(deal, stage) || (payout > 0 && !paymentConditionMet(stage))) {
     throw new Error('Расчёт из резерва сейчас недоступен');
   }
-  const reserved = reserveKopecks(deal, stage);
+  const reserved = reservedPaymentKopecks(deal, stage);
   if (!Number.isSafeInteger(reserved) || reserved <= 0 || reserved !== paymentKopecks(deal, stage) ||
       !Number.isSafeInteger(payout) || payout < 0 || payout > reserved) {
     throw new Error('Сумма расчёта не соответствует резерву этапа');
@@ -73,19 +73,4 @@ export function settleReservedStage(deal, id, payout) {
     funds: refunded === 0 ? 'released' : payout === 0 ? 'refunded' : 'split',
     paid: payout > 0, reservedKopecks: reserved, payoutKopecks: payout, refundedKopecks: refunded,
   });
-}
-export function openDispute(deal,id,{reason,comment,files=[]}) {
-  const stage=deal.stages.find(s=>s.id===id);
-  if (!stage || deal.status!=='active' || !isAvailable(deal,stage) || isPaymentSettled(stage) || hasDispute(stage) || !reason || !comment.trim()) throw new Error('Укажите причину и комментарий к доступному неоплаченному этапу');
-  return {...deal,stages:deal.stages.map(s=>s.id===id?{...s,dispute:{status:'open',reason,comment:comment.trim(),files,opened:today(),respondBy:shiftDays(today(),3),reply:'',previousStatus:s.status}}:s)};
-}
-export function replyDispute(deal,id,reply) {
-  if (!reply.trim()) throw new Error('Опишите ваше решение');
-  if (!hasDispute(deal.stages.find(s=>s.id===id)||{})) throw new Error('Спор уже закрыт');
-  return {...deal,stages:deal.stages.map(s=>s.id===id?{...s,dispute:{...s.dispute,reply:reply.trim(),replied:today()}}:s)};
-}
-export function closeDispute(deal,id,rework=false) {
-  const stage=deal.stages.find(s=>s.id===id);
-  if (!stage || !hasDispute(stage)) throw new Error('Спор уже закрыт');
-  return {...deal,stages:deal.stages.map(s=>s.id===id?{...s,status:rework?'pending':s.dispute.previousStatus,completedDate:rework?undefined:s.completedDate,note:rework?s.dispute.comment:s.note,dispute:{...s.dispute,status:'closed',resolution:rework?'rework':'withdrawn',closed:today()}}:s)};
 }

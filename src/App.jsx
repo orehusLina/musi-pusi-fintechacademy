@@ -108,8 +108,11 @@ import {
   Attachment,
 } from "./ui.jsx";
 
-import { InviteQR, JoinDeal, Notifications, EventFeed, FundsSummary, DisputePanel } from "./features.jsx";
-import { hasDispute, isReserved, reservedAmount, frozenAmount, reserveStage, releaseStage, payStage, canFundStage, canPayStage, canReleaseStage, paymentStatus, paymentConditionLabel } from "./protection.js";
+import { InviteQR, JoinDeal, Notifications, EventFeed, FundsSummary } from "./features.jsx";
+import { DisputePanel } from "./DisputePanel.jsx";
+import { canOpenDispute } from "./disputes.js";
+import { disputeBlocksStage } from "./dispute-state.js";
+import { isReserved, reservedAmount, frozenAmount, reserveStage, releaseStage, payStage, canFundStage, canPayStage, canReleaseStage, paymentStatus, paymentConditionLabel } from "./protection.js";
 
 const Context = createContext();
 const useApp = () => useContext(Context);
@@ -225,9 +228,9 @@ export default function App() {
     });
     return result;
   };
-  const event = (d, text) => ({
+  const event = (d, text, details = {}) => ({
     ...d,
-    events: [{ id: uid(), text, time: today(), createdAt: new Date().toISOString() }, ...(d.events || [])],
+    events: [{ ...details, id: uid(), text, time: today(), createdAt: new Date().toISOString() }, ...(d.events || [])],
   });
   const share = (kind, id, recipient) => {
     const u = new URL(location.href);
@@ -2438,7 +2441,7 @@ function StageTile({ deal, stage, onClick }) {
 }
 
 function StageDrawer({ deal, stage, onClose, onPay }) {
-  const { role, updateDeal, event, notify } = useApp();
+  const { role, clientId, updateDeal, event, notify } = useApp();
   const [values, setValues] = useState(() => clone(stage.values || {})),
     [errors, setErrors] = useState({}),
     [note, setNote] = useState(""),
@@ -2618,7 +2621,7 @@ function StageDrawer({ deal, stage, onClose, onPay }) {
           )}
           {role === "client" && canFundStage(deal, stage) && !paymentDue && <Button variant="secondary" onClick={onPay}>Зарезервировать {money(amount)}</Button>}
           {role === "client" && canReleaseStage(deal, stage) && <Button onClick={confirmRelease}>Разрешить выплату {money(amount)}</Button>}
-          {role === "client" && available && !isPaymentSettled(stage) && stage.type !== "payment" && !disputing && <Button variant="danger" icon={AlertCircle} onClick={()=>setDisputing(true)}>Открыть спор</Button>}
+          {canOpenDispute(deal, stage) && !disputing && <Button variant="danger" icon={AlertCircle} onClick={() => setDisputing(true)}>Открыть спор</Button>}
           {paymentDue && role === "executor" && (
             <p className="small muted">
               Клиенту доступен запрос оплаты по этому этапу
@@ -2628,7 +2631,11 @@ function StageDrawer({ deal, stage, onClose, onPay }) {
       );
   return (
     <Modal drawer title={stage.name} onClose={onClose} footer={actions}>
-      {(disputing || hasDispute(stage)) && <DisputePanel deal={deal} stage={stage} role={role} updateDeal={updateDeal} event={event} notify={notify} onCancel={()=>setDisputing(false)} />}
+      {(disputing || stage.dispute) && <DisputePanel
+        key={`${stage.id}/${disputing ? 'new' : stage.dispute.id || 'legacy'}`}
+        deal={deal} stage={stage} actor={{ role, id: role === "client" ? clientId : "elena" }} opening={disputing}
+        updateDeal={updateDeal} event={event} notify={notify} onCancel={() => setDisputing(false)}
+      />}
       <div className="tag-row">
         <Badge tone={isDone(stage) ? "green" : available ? "blue" : "neutral"}>
           {statusLabel(deal, stage)}
@@ -2662,7 +2669,7 @@ function StageDrawer({ deal, stage, onClose, onPay }) {
         <div className="notice">
           <Clock3 size={20} />
           <span>
-            {hasDispute(stage) ? "Этап приостановлен до урегулирования спора" : deal.status === "sent"
+            {disputeBlocksStage(stage) ? "Этап приостановлен до урегулирования спора" : deal.status === "sent"
               ? "Сначала нужно согласовать условия сделки"
               : "Этап откроется после завершения зависимостей и связанных оплат"}
           </span>

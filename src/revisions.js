@@ -1,4 +1,5 @@
 import { uid, today, validateDeal, paymentKopecks, deadline, fullDate, money, needsDealBrief } from './model.js';
+import { hasDispute } from './dispute-state.js';
 
 const clone = value => structuredClone(value);
 const stageKeys = ['id','name','type','owner','comment','fields','deps','deadline','payment'];
@@ -12,7 +13,7 @@ const withRuntime = (deal, terms) => ({...terms, stages: terms.stages.map(stage 
 }))});
 
 export const hasStageActivity = stage => Boolean(stage && (stage.status !== 'pending' || stage.paid || stage.funds ||
-  stage.dispute?.status === 'open' || Object.values(stage.values || {}).some(value => Array.isArray(value) ? value.length : value != null && value !== '')));
+  hasDispute(stage) || Object.values(stage.values || {}).some(value => Array.isArray(value) ? value.length : value != null && value !== '')));
 
 export function termsOf(deal) {
   return {...pick(deal, dealKeys), stages: deal.stages.map(stage => pick(stage, stageKeys))};

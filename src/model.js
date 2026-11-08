@@ -1,3 +1,5 @@
+import { disputeBlocksStage } from './dispute-state.js';
+
 export const KEY = "vtb-smart-deal:prototype:v1";
 export const uid = () => crypto.randomUUID();
 export const iso = (date) =>
@@ -67,7 +69,7 @@ export const outstandingAmount = (deal, { includeReserved = false, deductCommiss
     const amount = paymentKopecks(deal, stage);
     return sum + amount - (deductCommission ? commissionKopecks(amount) : 0);
   }, 0) / 100;
-export const isDone = (stage) => stage.status === "accepted" && stage.dispute?.status !== "open";
+export const isDone = (stage) => stage.status === "accepted" && !disputeBlocksStage(stage);
 export const depsReady = (deal, stage) =>
   stage.deps.every((id) =>
     deal.stages.some(
@@ -75,9 +77,9 @@ export const depsReady = (deal, stage) =>
     ),
   );
 export const isAvailable = (deal, stage) =>
-  deal.status === "active" && stage.dispute?.status !== "open" && depsReady(deal, stage);
+  deal.status === "active" && !disputeBlocksStage(stage) && depsReady(deal, stage);
 export const statusLabel = (deal, stage) =>
-  stage.dispute?.status === "open" ? "Открыт спор" : stage.funds === "reserved" && stage.status === "accepted" ? "Средства в резерве" : stage.status === "accepted"
+  disputeBlocksStage(stage) ? "Открыт спор" : stage.funds === "reserved" && stage.status === "accepted" ? "Средства в резерве" : stage.status === "accepted"
     ? stage.payment.mode !== "none" && !isPaymentSettled(stage)
       ? "Ожидает оплаты"
       : "Завершён"
