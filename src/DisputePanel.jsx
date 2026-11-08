@@ -28,7 +28,7 @@ function Decision({ decision }) {
   return <>
     <p><strong>{disputeResolutionLabels[decision.kind]}</strong></p>
     <p className="dispute-comment">{decision.comment}</p>
-    {decision.kind !== 'rework' && <dl className="details-list compact">
+    {decision.payout + decision.refund > 0 && <dl className="details-list compact">
       <div><dt>Сумма выплаты до комиссии</dt><dd>{money(decision.payout / 100)}</dd></div>
       <div><dt>Возврат заказчику</dt><dd>{money(decision.refund / 100)}</dd></div>
     </dl>}
@@ -53,7 +53,7 @@ export function DisputePanel({ deal, stage, actor, opening, updateDeal, event, n
       updateDeal(deal.id, current => {
         const next = transition(current);
         const updated = next.stages.find(item => item.id === stage.id);
-        const metadata = { stageId: stage.id, disputeId: updated.dispute.id, actorId: actor.id, role };
+        const metadata = { stageId: stage.id, disputeId: updated.dispute.id || 'legacy', actorId: actor.id, role };
         const decision = type === 'dispute_resolved' ? updated.dispute.decision : null;
         let logged = next;
         if (decision?.payout > 0) {
@@ -99,7 +99,7 @@ export function DisputePanel({ deal, stage, actor, opening, updateDeal, event, n
   const initiator = disputeInitiator(dispute);
   const proposal = dispute.proposal;
   const resolutions = availableDisputeResolutions(deal, stage);
-  const history = dispute.id && deal.events?.filter(item => item.disputeId === dispute.id);
+  const history = deal.events?.filter(item => item.stageId === stage.id && item.disputeId === (dispute.id || 'legacy'));
   return <section className="dispute-panel" aria-label="Обращение по этапу">
     <div className="tag-row"><Badge tone={active ? 'orange' : 'neutral'}>{disputeStatusLabels[dispute.status]}</Badge></div>
     {active && <div className="notice warning"><AlertCircle size={21} /><span>{
@@ -107,6 +107,7 @@ export function DisputePanel({ deal, stage, actor, opening, updateDeal, event, n
     }</span></div>}
     <h3>{dispute.reason}</h3>
     <p className="muted">{partyLabels[initiator]} открыл спор {disputeDate(dispute.opened)}</p>
+    {dispute.operatorId && <p className="muted">Обращение в работе у оператора поддержки</p>}
     <p className="dispute-comment">{dispute.comment}</p>
     {dispute.demand && <p className="dispute-comment"><strong>Требование</strong> {dispute.demand}</p>}
     <Evidence files={dispute.files} />
@@ -152,9 +153,9 @@ export function DisputePanel({ deal, stage, actor, opening, updateDeal, event, n
     </>}
     {dispute.decision && <Decision decision={dispute.decision} />}
     <div className="button-row">
-      {active && dispute.status !== 'expert' && <Button variant="ghost" onClick={() => act(d => escalateDispute(d, stage.id, actor), 'dispute_escalated', 'Обращение передано эксперту')}>Передать эксперту</Button>}
-      {active && initiator === role && <Button variant="ghost" onClick={() => act(d => closeDispute(d, stage.id, actor), 'dispute_withdrawn', 'Спор отозван')}>Отозвать спор</Button>}
-      {dispute.status === 'resolved' && <Button variant="ghost" onClick={() => act(d => closeDispute(d, stage.id, actor), 'dispute_closed', 'Спор закрыт')}>Закрыть обращение</Button>}
+      {active && !dispute.operatorId && dispute.status !== 'expert' && <Button variant="ghost" onClick={() => act(d => escalateDispute(d, stage.id, actor), 'dispute_escalated', 'Обращение передано эксперту')}>Передать эксперту</Button>}
+      {active && !dispute.operatorId && initiator === role && <Button variant="ghost" onClick={() => act(d => closeDispute(d, stage.id, actor), 'dispute_withdrawn', 'Спор отозван')}>Отозвать спор</Button>}
+      {dispute.status === 'resolved' && !dispute.operatorId && <Button variant="ghost" onClick={() => act(d => closeDispute(d, stage.id, actor), 'dispute_closed', 'Спор закрыт')}>Закрыть обращение</Button>}
     </div>
     {errorMessage}
     {history?.length > 0 && <details><summary>История обращения</summary><ul>{history.map(item => <li key={item.id}>{item.text} · {disputeDate(item.createdAt)}</li>)}</ul></details>}

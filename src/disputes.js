@@ -1,4 +1,4 @@
-import { isAvailable, isPaymentSettled, today, uid } from './model.js';
+import { isAvailable, isPaymentSettled, paymentKopecks, today, uid } from './model.js';
 import { hasDispute } from './dispute-state.js';
 import { reservedPaymentKopecks, settleReservedStage } from './protection.js';
 
@@ -8,6 +8,7 @@ export const disputeResolutionLabels = {
   split: 'Частичная выплата и частичный возврат',
   rework: 'Согласованная доработка',
   withdrawn: 'Обращение отозвано',
+  reviewed: 'Рассмотрено без изменения расчёта',
 };
 
 export const otherParty = role => role === 'client' ? 'executor' : 'client';
@@ -57,6 +58,7 @@ export function openDispute(deal, id, actor, { reason, comment, demand, files = 
       reason: reason.trim(), comment: comment.trim(), demand: demand.trim(), files: structuredClone(files),
       opened: now.toISOString(), respondBy: new Date(now.getTime() + 48 * 60 * 60 * 1000).toISOString(),
       reviewFrom: businessDaysAfter(now, 5), reviewBy: businessDaysAfter(now, 10),
+      amount: reservedPaymentKopecks(deal, stage) || paymentKopecks(deal, stage),
       afterPayment: isPaymentSettled(stage),
     },
   });
@@ -64,7 +66,8 @@ export function openDispute(deal, id, actor, { reason, comment, demand, files = 
 
 export function canReplyToDispute(dispute, role) {
   if (dispute.status === 'awaiting_materials') return dispute.materialRequest?.target === role;
-  return (dispute.status === 'awaiting_response' || (dispute.status === 'open' && !dispute.reply)) &&
+  const initialResponse = !dispute.reply && !dispute.responses?.length;
+  return (dispute.status === 'awaiting_response' || (['open', 'expert'].includes(dispute.status) && initialResponse)) &&
     otherParty(disputeInitiator(dispute)) === role;
 }
 
@@ -76,10 +79,13 @@ export function replyDispute(deal, id, actor, { comment, files = [] }) {
 
   const response = { role: actor.role, actorId: actor.id, comment: comment?.trim() || '', files: structuredClone(files), at: new Date().toISOString() };
   const responses = [...(dispute.responses || []), response];
-  return updateStage(deal, stage, { dispute: { ...dispute, status: 'review', responses, materialRequest: null } });
+  return updateStage(deal, stage, { dispute: {
+    ...dispute, status: dispute.status === 'expert' ? 'expert' : 'review', responses, materialRequest: null,
+  } });
 }
 
-export const canDiscussResolution = dispute => dispute.status === 'review' || (dispute.status === 'open' && Boolean(dispute.reply));
+export const canDiscussResolution = dispute => !dispute.operatorId &&
+  (dispute.status === 'review' || (dispute.status === 'open' && Boolean(dispute.reply)));
 
 export function requestDisputeMaterials(deal, id, actor, comment) {
   const stage = activeStage(deal, id, actor);
@@ -92,7 +98,7 @@ export function requestDisputeMaterials(deal, id, actor, comment) {
 
 export function escalateDispute(deal, id, actor) {
   const stage = activeStage(deal, id, actor);
-  if (stage.dispute.status === 'expert') throw new Error('Обращение уже передано эксперту');
+  if (stage.dispute.status === 'expert' || stage.dispute.operatorId) throw new Error('Обращение уже передано на рассмотрение');
   return updateStage(deal, stage, { dispute: { ...stage.dispute, status: 'expert', proposal: null, materialRequest: null } });
 }
 
@@ -108,16 +114,24 @@ export function proposeDisputeResolution(deal, id, actor, { kind, amount, commen
   if (!canDiscussResolution(dispute) || dispute.proposal || !availableDisputeResolutions(deal, stage).includes(kind)) {
     throw new Error('Этот вариант урегулирования сейчас недоступен');
   }
+  const decision = prepareDisputeResolution(deal, stage, { kind, amount, comment });
+  return updateStage(deal, stage, { dispute: { ...dispute, proposal: {
+    ...decision, id: uid(), proposedBy: actor.role, proposedById: actor.id,
+  } } });
+}
+
+export function prepareDisputeResolution(deal, stage, { kind, amount, comment }) {
+  if (kind !== 'reviewed' && !availableDisputeResolutions(deal, stage).includes(kind)) {
+    throw new Error('Этот вариант урегулирования сейчас недоступен');
+  }
   if (!comment?.trim()) throw new Error('Укажите обоснование решения');
   const reserve = reservedPaymentKopecks(deal, stage);
   if (kind === 'split' && (!Number.isSafeInteger(amount) || amount <= 0 || amount >= reserve)) {
     throw new Error('Частичная выплата должна быть больше нуля и меньше резерва');
   }
   const payout = kind === 'payout' ? reserve : kind === 'split' ? amount : 0;
-  return updateStage(deal, stage, { dispute: { ...dispute, proposal: {
-    id: uid(), kind, payout, refund: kind === 'rework' ? 0 : reserve - payout,
-    proposedBy: actor.role, proposedById: actor.id, comment: comment.trim(),
-  } } });
+  const noTransfer = kind === 'rework' || kind === 'reviewed';
+  return { kind, payout, refund: noTransfer ? 0 : reserve - payout, comment: comment.trim() };
 }
 
 export function answerDisputeResolution(deal, id, actor, proposalId, accept) {
@@ -128,20 +142,25 @@ export function answerDisputeResolution(deal, id, actor, proposalId, accept) {
     throw new Error('Предложение недоступно для ответа');
   }
   if (!accept) return updateStage(deal, stage, { dispute: { ...dispute, proposal: null } });
+  return applyDisputeResolution(deal, stage, proposal, actor);
+}
 
+export function applyDisputeResolution(deal, stage, proposal, actor) {
+  const dispute = stage.dispute;
   const rework = proposal.kind === 'rework';
+  const reviewed = proposal.kind === 'reviewed';
   const resolved = updateStage(deal, stage, {
-    status: rework ? 'pending' : 'accepted',
-    completedDate: rework ? undefined : stage.completedDate || today(),
+    status: reviewed ? stage.status : rework ? 'pending' : 'accepted',
+    completedDate: reviewed ? stage.completedDate : rework ? undefined : stage.completedDate || today(),
     note: rework ? proposal.comment : stage.note,
     dispute: { ...dispute, status: 'resolved', proposal: null, resolution: proposal.kind,
       decision: { ...proposal, acceptedBy: actor.role, acceptedById: actor.id, at: new Date().toISOString() } },
   });
-  if (rework) return resolved;
+  if (rework || reviewed) return resolved;
   if (proposal.payout + proposal.refund !== reservedPaymentKopecks(deal, stage)) {
     throw new Error('Резерв изменился. Согласуйте распределение заново');
   }
-  return settleReservedStage(resolved, id, proposal.payout);
+  return settleReservedStage(resolved, stage.id, proposal.payout);
 }
 
 export function closeDispute(deal, id, actor) {
@@ -149,7 +168,8 @@ export function closeDispute(deal, id, actor) {
   const stage = deal.stages.find(item => item.id === id);
   const dispute = stage?.dispute;
   if (!dispute || (!hasDispute(stage) && dispute.status !== 'resolved')) throw new Error('Спор уже закрыт');
-  if (hasDispute(stage) && disputeInitiator(dispute) !== actor.role) throw new Error('Отозвать спор может только его инициатор');
+  if (hasDispute(stage) && (dispute.operatorId || disputeInitiator(dispute) !== actor.role)) throw new Error('Обращение сейчас нельзя отозвать');
+  if (dispute.status === 'resolved' && dispute.operatorId) throw new Error('Обращение закрывает ответственный оператор');
   return updateStage(deal, stage, { dispute: {
     ...dispute, status: 'closed', resolution: dispute.resolution || 'withdrawn', proposal: null, materialRequest: null,
     closed: new Date().toISOString(),

@@ -333,7 +333,7 @@ export const visibleDeals = (deals, role, clientId = 'anna') =>
   deals.filter((d) =>
     role === "executor"
       ? d.executorId === "elena"
-      : d.clientId === clientId && d.status !== "draft",
+      : role === "client" && d.clientId === clientId && d.status !== "draft",
   );
 export function settleDeal(deal) {
   return deal.status === "active" &&

@@ -45,6 +45,7 @@ import {
   ExternalLink,
   Layers,
   Bell,
+  MessageCircle,
   Share2,
 } from "lucide-react";
 import { initialData } from "./seed.js";
@@ -110,6 +111,8 @@ import {
 
 import { InviteQR, JoinDeal, Notifications, EventFeed, FundsSummary } from "./features.jsx";
 import { DisputePanel } from "./DisputePanel.jsx";
+import { SupportDesk } from "./SupportDesk.jsx";
+import { DEMO_OPERATOR } from "./support.js";
 import { canOpenDispute } from "./disputes.js";
 import { disputeBlocksStage } from "./dispute-state.js";
 import { isReserved, reservedAmount, frozenAmount, reserveStage, releaseStage, payStage, canFundStage, canPayStage, canReleaseStage, paymentStatus, paymentConditionLabel } from "./protection.js";
@@ -139,11 +142,10 @@ function load() {
 
 export default function App() {
   const [db, setDbState] = useState(load),
-    [role, setRole] = useState(() =>
-      new URLSearchParams(location.search).get("role") === "client"
-        ? "client"
-        : "executor",
-    ),
+    [role, setRole] = useState(() => {
+      const selected = new URLSearchParams(location.search).get("role");
+      return ["client", "operator"].includes(selected) ? selected : "executor";
+    }),
     [clientId, setClientId] = useState(() => {
       const url = new URL(location.href), deal = db.deals.find(item => item.id === route()[1]);
       return url.searchParams.get('client') || (url.searchParams.get('role') === 'client' && deal?.status !== 'draft' ? deal?.clientId : null) || 'anna';
@@ -216,7 +218,8 @@ export default function App() {
       url.searchParams.set('client', selected);
     } else url.searchParams.delete('client');
     history.replaceState(null, '', url);
-    if (r === 'client' && ['builder', 'briefs'].includes(path[0])) navigate('');
+    if (r === 'operator') navigate('support');
+    else if (role === 'operator' || (r === 'client' && ['builder', 'briefs'].includes(path[0]))) navigate('');
   };
   const updateDeal = (id, fn) => {
     let result;
@@ -243,8 +246,9 @@ export default function App() {
   };
   const profiles = clientProfiles(db.deals);
   const clientName = profiles.find(profile => profile.id === clientId)?.name || 'Клиент';
+  const displayName = role === "operator" ? DEMO_OPERATOR.name : role === "executor" ? "Алина Игнатова" : clientName;
   const deals = visibleDeals(db.deals, role, clientId),
-    section = path[0] || "home";
+    section = role === "operator" ? "support" : path[0] || "home";
   const context = {
     db,
     setDb,
@@ -259,7 +263,7 @@ export default function App() {
     join: () => setJoining(true),
     deals,
   };
-  const nav = [
+  const nav = role === "operator" ? [["support", "Очередь обращений", MessageCircle]] : [
     ["home", "Обзор", LayoutDashboard],
     ["deals", "Сделки", BriefcaseBusiness],
     ["briefs", "Брифы и шаблоны", ClipboardList],
@@ -281,7 +285,7 @@ export default function App() {
       >
         К содержимому
       </a>
-      <div className="app-shell" data-section={section}>
+      <div className="app-shell" data-section={section} data-role={role}>
         <aside className={`sidebar ${menu ? "open" : ""}`}>
           <button
             className="brand"
@@ -292,7 +296,7 @@ export default function App() {
             <span className="brand-divider" />
             <span>Гарант</span>
           </button>
-          <div className="workspace-label">Сервисы для самозанятых</div>
+          <div className="workspace-label">{role === "operator" ? "Поддержка ВТБ" : "Сервисы для самозанятых"}</div>
           <nav aria-label="Основная навигация">
             {nav.map(([id, label, Icon]) => (
               <button
@@ -309,23 +313,23 @@ export default function App() {
             ))}
           </nav>
           <div className="sidebar-bottom">
-            <div className="bank-small">
+            {role !== "operator" && <div className="bank-small">
               <strong>Работа по вашим правилам</strong>
               <p>Условия, результат и оплата – в одной сделке</p>
-            </div>
+            </div>}
             <button className="nav-item" onClick={() => setHelp(true)}>
               <CircleHelp size={20} aria-hidden="true" />О сервисе
             </button>
             <div className="sidebar-user">
               <Avatar
-                name={role === "executor" ? "Алина Игнатова" : clientName}
+                name={displayName}
               />
               <div>
                 <strong>
-                  {role === "executor" ? "Алина Игнатова" : clientName}
+                  {displayName}
                 </strong>
                 <span>
-                  {role === "executor" ? "Самозанятая" : "Заказчик"}
+                  {role === "operator" ? "Поддержка" : role === "executor" ? "Самозанятая" : "Заказчик"}
                 </span>
               </div>
               <span className="online-dot" />
@@ -343,7 +347,7 @@ export default function App() {
           <header className="topbar">
             <div className="topbar-left">
               <button className="mobile-brand" onClick={() => navigate("")} aria-label="ВТБ Гарант – на главную">
-                <Avatar name={role === "executor" ? "Алина Игнатова" : clientName} /><span><strong>{role === "executor" ? "Алина Игнатова" : clientName}</strong><small>Гарант</small></span><BankMark />
+                <Avatar name={displayName} /><span><strong>{displayName}</strong><small>Гарант</small></span><BankMark />
               </button>
               <IconButton icon={CircleHelp} label="О сервисе" className="mobile-help" onClick={() => setHelp(true)} />
               <IconButton
@@ -358,7 +362,7 @@ export default function App() {
               </span>
             </div>
             <div className="topbar-right">
-              <Notifications db={db} setDb={setDb} role={role} deals={deals} navigate={navigate} />
+              {role !== "operator" && <Notifications db={db} setDb={setDb} role={role} deals={deals} navigate={navigate} />}
               <div className="role-switch" aria-label="Роль пользователя">
                 <button
                   aria-pressed={role === "executor"}
@@ -374,6 +378,9 @@ export default function App() {
                 >
                   Клиент
                 </button>
+                <button aria-pressed={role === "operator"} className={role === "operator" ? "selected" : ""} onClick={() => switchRole("operator")}>
+                  Оператор
+                </button>
               </div>
             </div>
           </header>
@@ -381,7 +388,11 @@ export default function App() {
             {role === 'client' && <div className="demo-client-picker"><Select label="Кабинет клиента" value={clientId} onChange={e=>{switchRole('client',e.target.value);navigate('deals')}}>
               {profiles.map(profile=><option key={profile.id} value={profile.id}>{profile.name}</option>)}
             </Select></div>}
-            {section === "home" ? (
+            {section === "support" ? (
+              role === "operator" ? (
+                <SupportDesk deals={db.deals} path={path[0] === "support" ? path.slice(1) : []} navigate={navigate} updateDeal={updateDeal} event={event} notify={notify} />
+              ) : <Empty title="Очередь доступна оператору поддержки" />
+            ) : section === "home" ? (
               <Home />
             ) : section === "deals" ? (
               <Deals />
@@ -490,11 +501,10 @@ export default function App() {
             </span>
           </div>
           <p>
-            Сделки хранятся в браузере, вложения – в локальной базе этого
-            браузера. Переключение между исполнителем и клиентом не требует входа
-            в учётную запись
+            Сделки хранятся в браузере, вложения — в локальной базе этого
+            браузера. Демонстрационные кабинеты доступны без входа в учётную запись.
           </p>
-          <div className="button-row">
+          {role !== "operator" && <div className="button-row">
             <Button
               variant="secondary"
               icon={Download}
@@ -532,7 +542,7 @@ export default function App() {
             >
               Восстановить начальные сделки
             </Button>
-          </div>
+          </div>}
         </Modal>
       )}
     </Context.Provider>
