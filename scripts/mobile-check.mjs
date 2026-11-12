@@ -96,11 +96,11 @@ try {
 
   await go("calendar", "client");
   assert.equal(await nav.getByRole("button").count(), 4);
-  await page.getByLabel("Проект или сделка").selectOption("Свадьба Алины Ореховой");
+  await page.getByLabel("Проект или сделка").selectOption("Демо-свадьба");
   await page.getByRole("button", { name: "Список", exact: true }).click();
   await fits("client agenda");
   await capture("calendar-list");
-  const photo = page.locator(".calendar-upcoming .agenda-item").filter({ has: page.getByText("Свадебная фотосъёмка с Алиной Ореховой", { exact: true }) }).first();
+  const photo = page.locator(".calendar-upcoming .agenda-item").filter({ has: page.getByText("Свадебная фотосъёмка", { exact: true }) }).first();
   await photo.click();
   await page.getByRole("dialog", { name: "Подготовка и согласование", exact: true }).waitFor();
   assert.ok(page.url().includes("/deal/photo/photo-s1"));

@@ -113,6 +113,7 @@ import { InviteQR, JoinDeal, Notifications, EventFeed, FundsSummary } from "./fe
 import { DisputePanel } from "./DisputePanel.jsx";
 import { SupportDesk } from "./SupportDesk.jsx";
 import { DEMO_OPERATOR } from "./support.js";
+import { canAccessDeal, canReviewStage, demoClient, demoExecutor, exportDeals } from "./access.js";
 import { canOpenDispute } from "./disputes.js";
 import { disputeBlocksStage } from "./dispute-state.js";
 import { isReserved, reservedAmount, frozenAmount, reserveStage, releaseStage, payStage, canFundStage, canPayStage, canReleaseStage, paymentStatus, paymentConditionLabel } from "./protection.js";
@@ -147,8 +148,8 @@ export default function App() {
       return ["client", "operator"].includes(selected) ? selected : "executor";
     }),
     [clientId, setClientId] = useState(() => {
-      const url = new URL(location.href), deal = db.deals.find(item => item.id === route()[1]);
-      return url.searchParams.get('client') || (url.searchParams.get('role') === 'client' && deal?.status !== 'draft' ? deal?.clientId : null) || 'anna';
+      const requested = new URLSearchParams(location.search).get('client');
+      return requested || demoClient.id;
     }),
     [path, setPath] = useState(route),
     [toast, setToast] = useState(""),
@@ -212,8 +213,7 @@ export default function App() {
     const url = new URL(location.href);
     url.searchParams.set('role', r);
     if (r === 'client') {
-      const deal = dbRef.current.deals.find(item => item.id === path[1] && path[0] === 'deal' && item.status !== 'draft');
-      const selected = recipient || deal?.clientId || clientId;
+      const selected = recipient || clientId;
       setClientId(selected);
       url.searchParams.set('client', selected);
     } else url.searchParams.delete('client');
@@ -226,6 +226,8 @@ export default function App() {
     setDb(prev => {
       const current = prev.deals.find(item => item.id === id);
       if (!current) throw new Error('Сделка не найдена');
+      const allowed = role === "operator" ? current.stages.some(stage => stage.dispute) : canAccessDeal(current, actor);
+      if (!allowed) throw new Error('Действие недоступно в текущем кабинете');
       result = settleDeal(fn(clone(current)));
       return {...prev, deals: prev.deals.map(item => item.id === id ? result : item)};
     });
@@ -246,13 +248,15 @@ export default function App() {
   };
   const profiles = clientProfiles(db.deals);
   const clientName = profiles.find(profile => profile.id === clientId)?.name || 'Клиент';
-  const displayName = role === "operator" ? DEMO_OPERATOR.name : role === "executor" ? "Алина Игнатова" : clientName;
+  const actor = role === "operator" ? DEMO_OPERATOR : role === "executor" ? demoExecutor : { role, id: clientId, name: clientName };
+  const displayName = actor.name;
   const deals = visibleDeals(db.deals, role, clientId),
     section = role === "operator" ? "support" : path[0] || "home";
   const context = {
     db,
     setDb,
     role,
+    actor,
     setRole: switchRole,
     clientId,
     navigate,
@@ -408,7 +412,7 @@ export default function App() {
                 />
               )
             ) : section === "briefs" ? (
-              <Briefs />
+              role === "executor" ? <Briefs /> : <Empty title="Брифы и шаблоны доступны исполнителю" />
             ) : section === "brief" ? (
               <BriefPage id={path[1]} />
             ) : section === "calendar" ? (
@@ -510,7 +514,7 @@ export default function App() {
               icon={Download}
               onClick={() => {
                 const url = URL.createObjectURL(
-                  new Blob([JSON.stringify(db, null, 2)], {
+                  new Blob([JSON.stringify({ schema: db.schema, deals: exportDeals(db.deals, actor) }, null, 2)], {
                     type: "application/json",
                   }),
                 );
@@ -524,7 +528,7 @@ export default function App() {
             >
               Экспорт сделок
             </Button>
-            <Button
+            {role === "executor" && <Button
               variant="ghost"
               icon={RotateCcw}
               onClick={() => {
@@ -541,7 +545,7 @@ export default function App() {
               }}
             >
               Восстановить начальные сделки
-            </Button>
+            </Button>}
           </div>}
         </Modal>
       )}
@@ -1089,6 +1093,7 @@ function BriefPage({ id }) {
     [sent, setSent] = useState(false);
   if (!b) return <Empty title="Бриф не найден" />;
   function submit() {
+    if (role !== "client") return;
     const e = fieldsErrors(b.fields, values);
     setErrors(e);
     if (Object.keys(e).length) {
@@ -1120,7 +1125,7 @@ function BriefPage({ id }) {
         eyebrow={
           role === "executor"
             ? "Предпросмотр для клиента"
-            : "Бриф от Алины Игнатовой"
+            : "Бриф от исполнителя"
         }
         title={b.name}
         description={b.description}
@@ -1143,9 +1148,9 @@ function BriefPage({ id }) {
           ) : (
             <>
               <div className="person-line">
-                <Avatar name="Алина Игнатова" />
+                <Avatar name={demoExecutor.name} />
                 <div>
-                  <strong>Алина Игнатова</strong>
+                  <strong>{demoExecutor.name}</strong>
                   <span>Декор и оформление событий</span>
                 </div>
                 <Badge tone="blue">Самозанятая</Badge>
@@ -1155,6 +1160,7 @@ function BriefPage({ id }) {
                 <DynamicField
                   key={f.id}
                   field={f}
+                  disabled={role !== "client"}
                   value={values[f.id]}
                   error={errors[f.id]}
                   onChange={(v) => {
@@ -1163,9 +1169,9 @@ function BriefPage({ id }) {
                   }}
                 />
               ))}
-              <Button icon={ArrowRight} onClick={submit}>
+              {role === "client" && <Button icon={ArrowRight} onClick={submit}>
                 Передать бриф исполнителю
-              </Button>
+              </Button>}
               <p className="small muted">
                 Заполнение брифа не означает согласия с ценой – условия сделки вы
                 согласуете отдельно
@@ -1263,7 +1269,7 @@ function freshDeal(db, submission) {
 
 function Builder({ id, isRevision = false }) {
   const { db, setDb, navigate, notify, share, updateDeal, event } = useApp();
-  const existing = db.deals.find((d) => d.id === id),
+  const existing = db.deals.find((d) => d.id === id && d.executorId === demoExecutor.id),
     submission = id?.startsWith("new-")
       ? db.briefSubmissions.find((s) => s.id === id.slice(4))
       : null;
@@ -1287,6 +1293,7 @@ function Builder({ id, isRevision = false }) {
     draft.stages.reduce((sum, s) => sum + paymentKopecks(draft, s), 0) / 100;
   const stageLocked = revisionMode && hasStageActivity(existing.stages.find(item => item.id === stage?.id));
   if (isRevision && (!revisionMode || existing.pendingRevision)) return <Empty title="Изменения сейчас недоступны" description="Сначала завершите согласование текущего предложения"><Button onClick={()=>navigate(`deal/${id}`)}>Открыть сделку</Button></Empty>;
+  if (id && !existing && !submission) return <Empty title="Черновик сделки недоступен" />;
   if (existing && existing.status !== "draft" && !revisionMode)
     return (
       <Empty
@@ -2451,7 +2458,7 @@ function StageTile({ deal, stage, onClick }) {
 }
 
 function StageDrawer({ deal, stage, onClose, onPay }) {
-  const { role, clientId, updateDeal, event, notify } = useApp();
+  const { role, actor, updateDeal, event, notify } = useApp();
   const [values, setValues] = useState(() => clone(stage.values || {})),
     [errors, setErrors] = useState({}),
     [note, setNote] = useState(""),
@@ -2474,28 +2481,32 @@ function StageDrawer({ deal, stage, onClose, onPay }) {
     editable = available && stage.status === "pending",
     amount = paymentAmount(deal, stage),
     paymentDue = canPayStage(deal, stage);
+  function editableStage(currentDeal, submitting = false) {
+    const current = currentDeal.stages.find(item => item.id === stage.id);
+    if (!current || current.status !== "pending" || !isAvailable(currentDeal, current) || (submitting && current.owner !== role)) {
+      throw new Error("Этап сейчас недоступен для изменения");
+    }
+    return current;
+  }
+  function ownStageValues(current) {
+    return Object.fromEntries(current.fields.filter(field => field.role === role).map(field => [field.id, values[field.id]]));
+  }
   function save() {
     const ownFields = stage.fields.filter((f) => f.role === role),
       e = fieldsErrors(ownFields, values);
     showFieldErrors(e);
     if (Object.keys(e).length) return;
-    updateDeal(deal.id, (d) => ({
-      ...d,
-      stages: d.stages.map((s) =>
-        s.id === stage.id
-          ? {
-              ...s,
-              values: {
-                ...s.values,
-                ...Object.fromEntries(
-                  ownFields.map((f) => [f.id, values[f.id]]),
-                ),
-              },
-            }
-          : s,
-      ),
-    }));
-    notify("Материалы сохранены");
+    try {
+      updateDeal(deal.id, d => {
+        const current = editableStage(d);
+        const ownValues = ownStageValues(current);
+        if (Object.keys(fieldsErrors(current.fields.filter(f => f.role === role), ownValues)).length) throw new Error("Проверьте обязательные поля");
+        return { ...d, stages: d.stages.map(s => s.id === stage.id ? { ...s, values: { ...s.values, ...ownValues } } : s) };
+      });
+      notify("Материалы сохранены");
+    } catch (error) {
+      setMessage(error.message);
+    }
   }
   function submit() {
     const e = fieldsErrors(stage.fields, values);
@@ -2514,27 +2525,28 @@ function StageDrawer({ deal, stage, onClose, onPay }) {
       setMessage("Сначала нужна оплата по условиям этапа");
       return;
     }
-    updateDeal(deal.id, (d) =>
-      event(
-        {
-          ...d,
-          stages: d.stages.map((s) =>
-            s.id === stage.id
-              ? { ...s, values, status: "review", note: "" }
-              : s,
-          ),
-        },
-        `Результат этапа «${stage.name}» передан на приёмку`,
-      ),
-    );
-    notify("Результат передан на приёмку");
-    onClose();
+    try {
+      updateDeal(deal.id, d => {
+        const current = editableStage(d, true);
+        const submitted = { ...current.values, ...ownStageValues(current) };
+        if (Object.keys(fieldsErrors(current.fields, submitted)).length) throw new Error("Проверьте обязательные поля");
+        if (current.payment.mode !== "none" && current.payment.trigger === "before" && !current.paid && !isReserved(current)) {
+          throw new Error("Сначала нужна оплата по условиям этапа");
+        }
+        return event({ ...d, stages: d.stages.map(s => s.id === stage.id
+          ? { ...s, values: submitted, status: "review", note: "" } : s) }, `Результат этапа «${current.name}» передан на приёмку`);
+      });
+      notify("Результат передан на приёмку");
+      onClose();
+    } catch (error) {
+      setMessage(error.message);
+    }
   }
   function accept() {
     try {
       const updated = updateDeal(deal.id, d => {
         const current = d.stages.find(s => s.id === stage.id);
-        if (!current || current.status !== "review" || current.owner === role || !isAvailable(d, current)) {
+        if (!canReviewStage(d, current, actor) || !isAvailable(d, current)) {
           throw new Error("Этап сейчас недоступен для приёмки");
         }
         const accepted = event({
@@ -2556,6 +2568,7 @@ function StageDrawer({ deal, stage, onClose, onPay }) {
     return event(next, `Выплата ${money(paidKopecks(next, released) / 100)} по этапу «${released.name}» подтверждена`);
   }
   function confirmRelease() {
+    if (role !== "client") return;
     try {
       updateDeal(deal.id, releasePayment);
       notify("Резерв перечислен исполнителю");
@@ -2569,21 +2582,18 @@ function StageDrawer({ deal, stage, onClose, onPay }) {
       setMessage("Опишите, что нужно исправить");
       return;
     }
-    updateDeal(deal.id, (d) =>
-      event(
-        {
-          ...d,
-          stages: d.stages.map((s) =>
-            s.id === stage.id
-              ? { ...s, status: "pending", note: note.trim() }
-              : s,
-          ),
-        },
-        `Этап «${stage.name}» возвращён с замечанием: ${note.trim()}`,
-      ),
-    );
-    notify("Замечания переданы");
-    onClose();
+    try {
+      updateDeal(deal.id, d => {
+        const current = d.stages.find(item => item.id === stage.id);
+        if (!canReviewStage(d, current, actor) || !isAvailable(d, current)) throw new Error("Этап сейчас недоступен для доработки");
+        return event({ ...d, stages: d.stages.map(s => s.id === stage.id
+          ? { ...s, status: "pending", note: note.trim() } : s) }, `Этап «${current.name}» возвращён с замечанием: ${note.trim()}`);
+      });
+      notify("Замечания переданы");
+      onClose();
+    } catch (error) {
+      setMessage(error.message);
+    }
   }
   const actions = returning ? (
         <>
@@ -2643,7 +2653,7 @@ function StageDrawer({ deal, stage, onClose, onPay }) {
     <Modal drawer title={stage.name} onClose={onClose} footer={actions}>
       {(disputing || stage.dispute) && <DisputePanel
         key={`${stage.id}/${disputing ? 'new' : stage.dispute.id || 'legacy'}`}
-        deal={deal} stage={stage} actor={{ role, id: role === "client" ? clientId : "elena" }} opening={disputing}
+        deal={deal} stage={stage} actor={actor} opening={disputing}
         updateDeal={updateDeal} event={event} notify={notify} onCancel={() => setDisputing(false)}
       />}
       <div className="tag-row">

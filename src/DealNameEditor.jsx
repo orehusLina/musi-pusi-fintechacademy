@@ -17,7 +17,7 @@ export function DealNameEditor({deal, onSave, onClose}) {
     <form id={formId} onSubmit={save} noValidate>
       <Input label="Название сделки" value={name} onChange={e=>{setName(e.target.value);setError('')}} maxLength={120} autoFocus required
         aria-invalid={Boolean(error)} aria-describedby={error ? errorId : undefined}
-        placeholder="Оформление свадьбы с Алиной Ореховой"/>
+        placeholder="Оформление свадьбы"/>
       {error && <p id={errorId} className="field-error" role="alert">{error}</p>}
       <p className="muted">Название отображается в списке сделок, календаре и уведомлениях.</p>
     </form>

@@ -131,7 +131,7 @@ test('legacy clients receive separate cabinets and correct direct invitations',(
   assert.deepEqual(visibleDeals(db.deals,'client',brand.clientId).map(deal=>deal.id),['brand']);
   assert.deepEqual(invitationTarget(db.deals,'https://demo.test/?role=client#/deal/brand','https://demo.test'),{dealId:'brand',clientId:brand.clientId});
   assert.deepEqual(migrateParticipants(db),db);
-  assert.equal(resolveClientId(db.deals,' ОЛЬГА   ШАВОЧКИНА '),brand.clientId);
+  assert.equal(resolveClientId(db.deals,' ДЕМО-ЗАКАЗЧИК   Б '),brand.clientId);
 });
 
 test('links with another origin, wrong recipient or draft do not open a deal',()=>{

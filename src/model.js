@@ -1,4 +1,5 @@
 import { disputeBlocksStage } from './dispute-state.js';
+import { canAccessDeal, demoClient, demoExecutor } from './access.js';
 
 export const KEY = "vtb-smart-deal:prototype:v1";
 export const uid = () => crypto.randomUUID();
@@ -329,12 +330,8 @@ export function roadmapLevels(deal) {
     return all;
   }, []);
 }
-export const visibleDeals = (deals, role, clientId = 'anna') =>
-  deals.filter((d) =>
-    role === "executor"
-      ? d.executorId === "elena"
-      : role === "client" && d.clientId === clientId && d.status !== "draft",
-  );
+export const visibleDeals = (deals, role, clientId = demoClient.id) =>
+  deals.filter(deal => canAccessDeal(deal, { role, id: role === 'executor' ? demoExecutor.id : clientId }));
 export function settleDeal(deal) {
   return deal.status === "active" &&
     deal.stages.length > 0 &&

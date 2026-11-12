@@ -104,7 +104,7 @@ try {
       .getByText("Заполните обязательное поле", { exact: true })
       .count()) > 0,
   );
-  await page.getByLabel("Имя клиента", { exact: false }).fill("Алина Орехова");
+  await page.getByLabel("Имя клиента", { exact: false }).fill("Демо-заказчик А");
   await page
     .getByLabel("Комментарий", { exact: false })
     .fill("Белые цветы и зелень.");
@@ -126,7 +126,7 @@ try {
     .fill("Тестовая свадьба");
   assert.equal(
     await page.getByLabel("Имя клиента", { exact: true }).inputValue(),
-    "Алина Орехова",
+    "Демо-заказчик А",
   );
   await page.getByRole("button", { name: "Перейти к этапам" }).click();
   if (mobile) await page.getByRole("button", { name: "Выбрать этап" }).click();
@@ -358,7 +358,7 @@ try {
   await page.goto(base + "/?role=client#/calendar");
   await page
     .getByLabel("Проект или сделка")
-    .selectOption("Свадьба Алины Ореховой");
+    .selectOption("Демо-свадьба");
   assert.ok((await page.locator(".calendar-event").count()) > 0);
   await page.screenshot({
     path: `${output}/calendar-client.png`,

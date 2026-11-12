@@ -1,18 +1,20 @@
 import { uid } from './model.js';
+import { demoClient } from './access.js';
 
 const nameKey = value => String(value || '').trim().toLocaleLowerCase('ru-RU').replace(/\s+/g, ' ');
 
 export function migrateParticipants(db) {
+  const existingId = deal => deal.clientId && deal.clientId !== 'other' &&
+    (deal.clientId !== demoClient.id || nameKey(deal.client) === nameKey(demoClient.name));
   const names = new Map();
   for (const deal of db.deals) {
-    if (deal.clientId && deal.clientId !== 'other' &&
-        !(deal.clientId === 'anna' && nameKey(deal.client) !== nameKey('Алина Орехова'))) {
+    if (existingId(deal)) {
       names.set(nameKey(deal.client), deal.clientId);
     }
   }
   return {...db, deals: db.deals.map(deal => {
     const key = nameKey(deal.client);
-    const id = names.get(key) || `client-${deal.id}`;
+    const id = existingId(deal) ? deal.clientId : names.get(key) || `client-${deal.id}`;
     names.set(key, id);
     return {...deal, clientId: id};
   })};

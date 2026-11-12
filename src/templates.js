@@ -19,10 +19,10 @@ export function draftFromTemplate(template, db, submission, now = today()) {
   const eventDate = submission?.values?.[dateField?.id];
   const draft = shiftProjectDates(structuredClone(template), {startDate: now});
   return {
-    ...draft, id: uid(), name: 'Новая сделка', description: '', displayName: undefined,
-    client: submission?.client || 'Алина Орехова',
-    clientId: resolveClientId(db.deals, submission?.client || 'Алина Орехова'),
-    executor: 'Алина Игнатова', executorId: 'elena',
+    ...draft, id: uid(), name: 'Новая сделка', description: '', displayName: undefined, demoProfileVersion: undefined,
+    client: submission?.client || 'Демо-заказчик А',
+    clientId: resolveClientId(db.deals, submission?.client || 'Демо-заказчик А'),
+    executor: 'Демо-исполнитель', executorId: 'elena',
     status: 'draft', version: 1, endDate: eventDate || shiftDays(now, 13),
     briefId: submission?.briefId || db.briefs[0]?.id,
     briefValues: structuredClone(submission?.values || {}),

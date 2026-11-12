@@ -1,10 +1,11 @@
 const sampleNames = new Map([
-  ['wedding', ['Оформление свадьбы', 'Алина Орехова', 'Оформление свадьбы с Алиной Ореховой']],
-  ['brand', ['Оформление витрины', 'Ольга Шавочкина', 'Оформление витрины с Ольгой Шавочкиной']],
-  ['salon', ['Декор открытия студии', 'Полина Попова', 'Декор открытия студии с Полиной Поповой']],
-  ['photo', ['Свадебная фотосъёмка', 'Алина Орехова', 'Свадебная фотосъёмка с Алиной Ореховой']],
-  ['host', ['Ведение свадьбы', 'Алина Орехова', 'Ведение свадьбы с Алиной Ореховой']],
+  ['wedding', ['Оформление свадьбы', 'Демо-заказчик А']],
+  ['brand', ['Оформление витрины', 'Демо-заказчик Б']],
+  ['salon', ['Декор открытия студии', 'Демо-заказчик В']],
+  ['photo', ['Свадебная фотосъёмка', 'Демо-заказчик А']],
+  ['host', ['Ведение свадьбы', 'Демо-заказчик А']],
 ]);
+const sampleExecutors = { elena: 'Демо-исполнитель', alex: 'Демо-фотограф', dmitry: 'Демо-ведущий' };
 
 export const dealTitle = deal => deal.displayName || deal.name;
 
@@ -17,8 +18,18 @@ export function renameDeal(deal, value, executorId) {
   return {...deal, displayName: title};
 }
 
-export function refreshSampleName(deal) {
+export function refreshSampleIdentity(deal) {
   const sample = sampleNames.get(deal.id);
-  return sample && !deal.displayName && deal.name === sample[0] && deal.client === sample[1]
-    ? {...deal, displayName: sample[2]} : deal;
+  if (!sample || deal.demoProfileVersion === 2) return deal;
+  const [name, client] = sample;
+  const seedTitle = deal.name === name || deal.name.startsWith(`${name} с `);
+  if (!seedTitle) return deal;
+  const briefValues = deal.briefValues?.['b-name'] === deal.client
+    ? { ...deal.briefValues, 'b-name': client }
+    : deal.briefValues;
+  return {
+    ...deal, name, client, briefValues, demoProfileVersion: 2,
+    executor: sampleExecutors[deal.executorId] || deal.executor,
+    group: deal.group?.startsWith('Свадьба ') ? 'Демо-свадьба' : deal.group,
+  };
 }
