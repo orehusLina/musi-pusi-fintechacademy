@@ -7,7 +7,7 @@
   <meta name="description" content="Управление проектными сделками и защищённые расчёты" />
   <title>ВТБ Гарант – мобильная версия</title>
   <style>
-    @font-face { font-family: Inter; src: url('/fonts/inter-tight.ttf') format('truetype'); font-display: swap; }
+    @font-face { font-family: Inter; src: url('./fonts/inter-tight.ttf') format('truetype'); font-display: swap; }
     * { box-sizing: border-box; }
     body { margin: 0; min-height: 100dvh; font-family: Inter, system-ui, sans-serif; color: #0a2352; background: #edf2f9; }
     header { display: flex; justify-content: space-between; gap: 24px; align-items: center; padding: 22px 40px; }
@@ -23,8 +23,8 @@
   </style>
 </head>
 <body>
-  <header><div><strong>ВТБ</strong><h1>Гарант · мобильная версия</h1></div><a href="/">Открыть на весь экран</a></header>
-  <main><div class="phone"><iframe src="/" title="Мобильная версия ВТБ Гарант" allow="clipboard-write"></iframe></div></main>
-  <script>if (matchMedia('(max-width: 600px)').matches) location.replace('/');</script>
+  <header><div><strong>ВТБ</strong><h1>Гарант · мобильная версия</h1></div><a href="./">Открыть на весь экран</a></header>
+  <main><div class="phone"><iframe src="./" title="Мобильная версия ВТБ Гарант" allow="clipboard-write"></iframe></div></main>
+  <script>if (matchMedia('(max-width: 600px)').matches) location.replace('./');</script>
 </body>
 </html>
