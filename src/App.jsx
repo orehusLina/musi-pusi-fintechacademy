@@ -89,7 +89,6 @@ import {
   validateDeal,
   roadmapLevels,
   visibleDeals,
-  settleDeal,
 } from "./model.js";
 import {
   Button,
@@ -114,6 +113,8 @@ import { DisputePanel } from "./DisputePanel.jsx";
 import { SupportDesk } from "./SupportDesk.jsx";
 import { DEMO_OPERATOR } from "./support.js";
 import { canAccessDeal, canReviewStage, demoClient, demoExecutor, exportDeals } from "./access.js";
+import { appendDealEvent, settleDealWithJournal } from "./journal.js";
+import { JournalEntries } from "./JournalEntries.jsx";
 import { canOpenDispute } from "./disputes.js";
 import { disputeBlocksStage } from "./dispute-state.js";
 import { isReserved, reservedAmount, frozenAmount, reserveStage, releaseStage, payStage, canFundStage, canPayStage, canReleaseStage, paymentStatus, paymentConditionLabel } from "./protection.js";
@@ -138,7 +139,7 @@ function load() {
     if (v?.schema === 1 && Array.isArray(v.deals) && Array.isArray(v.briefs))
       return migrateParticipants(migrateDemoIdentity(v));
   } catch {}
-  return migrateParticipants(initialData());
+  return migrateDemoIdentity(migrateParticipants(initialData()));
 }
 
 export default function App() {
@@ -228,20 +229,22 @@ export default function App() {
       if (!current) throw new Error('Сделка не найдена');
       const allowed = role === "operator" ? current.stages.some(stage => stage.dispute) : canAccessDeal(current, actor);
       if (!allowed) throw new Error('Действие недоступно в текущем кабинете');
-      result = settleDeal(fn(clone(current)));
+      result = settleDealWithJournal(current, fn(clone(current)));
       return {...prev, deals: prev.deals.map(item => item.id === id ? result : item)};
     });
     return result;
   };
-  const event = (d, text, details = {}) => ({
-    ...d,
-    events: [{ ...details, id: uid(), text, time: today(), createdAt: new Date().toISOString() }, ...(d.events || [])],
-  });
+  const event = (deal, text, details) => appendDealEvent(deal, actor, text, details);
   const share = (kind, id, recipient) => {
     const u = new URL(location.href);
     u.searchParams.set("role", "client");
     const targetClient = recipient || dbRef.current.deals.find(item => item.id === id)?.clientId;
-    if (kind === 'deal' && targetClient) u.searchParams.set('client', targetClient);
+    if (kind === 'deal' && targetClient) {
+      u.searchParams.set('client', targetClient);
+      updateDeal(id, current => (current.events || []).some(item => item.type === 'client_invited' && item.recipientId === targetClient)
+        ? current
+        : event(current, 'Создана ссылка-приглашение для заказчика', { type: 'client_invited', recipientId: targetClient, audience: 'client' }));
+    }
     else u.searchParams.delete('client');
     u.hash = `/${kind}/${id}`;
     setLink({ url: u.href, kind, id, clientId: targetClient });
@@ -537,7 +540,7 @@ export default function App() {
                     "Вернуть начальные сделки? Ваши изменения будут удалены",
                   )
                 ) {
-                  setDb(migrateParticipants(initialData()));
+                  setDb(migrateDemoIdentity(migrateParticipants(initialData())));
                   setHelp(false);
                   navigate("");
                   notify("Начальные сделки восстановлены");
@@ -1315,7 +1318,9 @@ function Builder({ id, isRevision = false }) {
       if (issues.length) {setStep(2);return;}
       try {
         updateDeal(id, current => publish
-          ? event(proposeRevision(current,draft), `Исполнитель предложил изменения: ${draft.reason}`)
+          ? event(proposeRevision(current,draft), `Исполнитель предложил изменения: ${draft.reason}`, {
+              type: 'revision_proposed', fromVersion: current.version, toVersion: draft.version,
+            })
           : {...current, revisionDraft: clone(draft)});
         notify(publish ? 'Изменения отправлены на согласование — прежние условия продолжают действовать' : 'Черновик изменений сохранён');
         if (publish) {navigate(`deal/${id}`);share('deal',id,existing.clientId);}
@@ -1339,12 +1344,14 @@ function Builder({ id, isRevision = false }) {
         clone(db.briefs.find((b) => b.id === draft.briefId) || null),
       status: publish ? "sent" : "draft",
     };
-    setDb((p) => ({
-      ...p,
-      deals: p.deals.some((d) => d.id === saved.id)
-        ? p.deals.map((d) => (d.id === saved.id ? saved : d))
-        : [saved, ...p.deals],
-    }));
+    setDb(p => {
+      const previous = p.deals.find(deal => deal.id === saved.id);
+      if (previous && previous.status !== "draft") return p;
+      const next = previous ? { ...saved, events: previous.events } : event(saved, "Исполнитель создал сделку", {
+        type: "deal_created", toStatus: saved.status, audience: "executor",
+      });
+      return { ...p, deals: previous ? p.deals.map(deal => deal.id === saved.id ? next : deal) : [next, ...p.deals] };
+    });
     notify(publish ? "Условия готовы для согласования" : "Черновик сохранён");
     if (publish) {
       navigate(`deal/${saved.id}`);
@@ -2030,13 +2037,17 @@ function DealPage({ id, stageId }) {
     brief = deal.briefSnapshot || db.briefs.find((b) => b.id === deal.briefId);
   const briefPending = deal.status === "sent" && needsDealBrief(deal, brief);
   function saveDealBrief(values) {
-    updateDeal(id, current => event(completeDealBrief(current, clientId, values, brief), "Клиент заполнил бриф сделки"));
+    updateDeal(id, current => event(completeDealBrief(current, clientId, values, brief), "Клиент заполнил бриф сделки", {
+      type: "brief_completed", audience: "executor",
+    }));
     notify("Бриф передан исполнителю");
   }
   function acceptContract() {
     if (!agree || role !== "client") return;
     try {
-      updateDeal(id, d => event(acceptInitialTerms(d, clientId, brief), "Клиент согласовал условия сделки"));
+      updateDeal(id, d => event(acceptInitialTerms(d, clientId, brief), "Клиент согласовал условия сделки", {
+        type: "deal_agreed", fromStatus: d.status, toStatus: "active", version: d.version,
+      }));
       notify("Условия согласованы – можно работать по этапам");
     } catch (error) {
       notify(error.message);
@@ -2325,33 +2336,22 @@ function DealPage({ id, stageId }) {
             description="Согласования, передача результата и оплаты"
           />
           {deal.events?.length ? (
-            <div className="history">
-              {deal.events.map((e) => (
-                <div key={e.id}>
-                  <span className="history-dot" />
-                  <div>
-                    <strong>{e.text}</strong>
-                    <small>{fullDate(e.time)}</small>
-                  </div>
-                </div>
-              ))}
-            </div>
+            <JournalEntries entries={deal.events} />
           ) : (
             <Empty
-              title="История начнётся с согласования условий"
-              description="Все последующие действия появятся здесь"
+              title="В истории пока нет записей"
             />
           )}
         </Card>
       )}
       {reviewRevision && deal.pendingRevision && <RevisionReview key={deal.pendingRevision.id} deal={deal} role={role} onClose={()=>setReviewRevision(false)}
-        onAccept={()=>{updateDeal(id,current=>event(acceptRevision(current,clientId),'Клиент согласовал изменения условий'));notify('Новые условия согласованы и вступили в силу')}}
-        onDecline={comment=>{updateDeal(id,current=>event(declineRevision(current,clientId,comment),`Клиент отклонил изменения условий${comment ? `: ${comment}` : ''}`));notify('Изменения отклонены — прежние условия действуют')}}
-        onWithdraw={()=>{updateDeal(id,current=>event(withdrawRevision(current),'Исполнитель отозвал предложение изменений'));notify('Предложение отозвано — прежние условия действуют')}}/>}
+        onAccept={()=>{updateDeal(id,current=>event(acceptRevision(current,clientId),'Клиент согласовал изменения условий',{type:'revision_accepted',fromVersion:current.version,toVersion:current.pendingRevision.number}));notify('Новые условия согласованы и вступили в силу')}}
+        onDecline={comment=>{updateDeal(id,current=>event(declineRevision(current,clientId,comment),`Клиент отклонил изменения условий${comment ? `: ${comment}` : ''}`,{type:'revision_declined',version:current.pendingRevision.number}));notify('Изменения отклонены — прежние условия действуют')}}
+        onWithdraw={()=>{updateDeal(id,current=>event(withdrawRevision(current),'Исполнитель отозвал предложение изменений',{type:'revision_withdrawn',version:current.pendingRevision.number}));notify('Предложение отозвано — прежние условия действуют')}}/>}
       {renaming && <DealNameEditor key={deal.id} deal={deal} onClose={()=>setRenaming(false)} onSave={name=>{
         updateDeal(id,current=>{
           const next=renameDeal(current,name,'elena');
-          return dealTitle(next) === dealTitle(current) ? current : event(next,`Название сделки изменено на «${dealTitle(next)}»`);
+          return dealTitle(next) === dealTitle(current) ? current : event(next,`Название сделки изменено на «${dealTitle(next)}»`,{type:'deal_renamed'});
         });
         notify('Название сделки сохранено');
       }}/>}
@@ -2534,7 +2534,9 @@ function StageDrawer({ deal, stage, onClose, onPay }) {
           throw new Error("Сначала нужна оплата по условиям этапа");
         }
         return event({ ...d, stages: d.stages.map(s => s.id === stage.id
-          ? { ...s, values: submitted, status: "review", note: "" } : s) }, `Результат этапа «${current.name}» передан на приёмку`);
+          ? { ...s, values: submitted, status: "review", note: "" } : s) }, `Результат этапа «${current.name}» передан на приёмку`, {
+          type: "stage_submitted", stageId: stage.id, fromStatus: current.status, toStatus: "review",
+        });
       });
       notify("Результат передан на приёмку");
       onClose();
@@ -2552,7 +2554,7 @@ function StageDrawer({ deal, stage, onClose, onPay }) {
         const accepted = event({
           ...d,
           stages: d.stages.map(s => s.id === stage.id ? { ...s, status: "accepted", completedDate: today() } : s),
-        }, `Этап «${current.name}» принят`);
+        }, `Этап «${current.name}» принят`, { type: "stage_accepted", stageId: stage.id, fromStatus: current.status, toStatus: "accepted" });
         return isReserved(current) ? releasePayment(accepted) : accepted;
       });
       const current = updated.stages.find(s => s.id === stage.id);
@@ -2565,7 +2567,10 @@ function StageDrawer({ deal, stage, onClose, onPay }) {
   function releasePayment(currentDeal) {
     const next = releaseStage(currentDeal, stage.id);
     const released = next.stages.find(item => item.id === stage.id);
-    return event(next, `Выплата ${money(paidKopecks(next, released) / 100)} по этапу «${released.name}» подтверждена`);
+    const gross = paidKopecks(next, released);
+    return event(next, `Выплата ${money(gross / 100)} по этапу «${released.name}» подтверждена`, {
+      type: "payment_completed", stageId: stage.id, amountKopecks: gross, fromStatus: "reserved", toStatus: "released",
+    });
   }
   function confirmRelease() {
     if (role !== "client") return;
@@ -2587,7 +2592,9 @@ function StageDrawer({ deal, stage, onClose, onPay }) {
         const current = d.stages.find(item => item.id === stage.id);
         if (!canReviewStage(d, current, actor) || !isAvailable(d, current)) throw new Error("Этап сейчас недоступен для доработки");
         return event({ ...d, stages: d.stages.map(s => s.id === stage.id
-          ? { ...s, status: "pending", note: note.trim() } : s) }, `Этап «${current.name}» возвращён с замечанием: ${note.trim()}`);
+          ? { ...s, status: "pending", note: note.trim() } : s) }, `Этап «${current.name}» возвращён с замечанием: ${note.trim()}`, {
+          type: "revision_requested", stageId: stage.id, fromStatus: current.status, toStatus: "pending",
+        });
       });
       notify("Замечания переданы");
       onClose();
@@ -2797,10 +2804,14 @@ function PaymentModal({ deal, stage, onClose }) {
         if (!current || d.version !== deal.version || paymentKopecks(d, current) !== paymentKopecks(deal, stage)) {
           throw new Error("Условия изменились. Откройте оплату заново");
         }
-        const amount = money(paymentAmount(d, current));
+        const amountKopecks = paymentKopecks(d, current);
+        const amount = money(amountKopecks / 100);
+        const details = { stageId: current.id, amountKopecks, fromStatus: current.funds || "awaiting_funds" };
         return reserve
-          ? event(reserveStage(d, stage.id, method, bank), `Зарезервировано ${amount} по этапу «${current.name}»`)
-          : event(payStage(d, stage.id, method, bank), `Оплата ${amount} по этапу «${current.name}» подтверждена`);
+          ? event(reserveStage(d, stage.id, method, bank), `Зарезервировано ${amount} по этапу «${current.name}»`, { ...details, type: "funds_reserved", toStatus: "reserved" })
+          : event(payStage(d, stage.id, method, bank), `Оплата ${amount} по этапу «${current.name}» подтверждена`, {
+              ...details, type: "payment_completed", toStatus: "released", paymentKind: current.payment.trigger === "before" ? "advance" : "stage",
+            });
       });
       notify(reserve ? "Резерв создан" : "Оплата подтверждена");
       onClose();

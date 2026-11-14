@@ -51,11 +51,13 @@ export function initialData() {
     events: [
       {
         id: "e1",
+        type: "deal_agreed", role: "client",
         text: "Заказчик согласовал условия сделки",
         time: shiftDays(now, -3),
       },
       {
         id: "e2",
+        type: "payment_completed", role: "client", stageId: "w-pay", amountKopecks: 1_800_000, paymentKind: "advance",
         text: "Предоплата 18 000 ₽ подтверждена",
         time: shiftDays(now, -2),
       },

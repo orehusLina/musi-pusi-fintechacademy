@@ -8,6 +8,8 @@ import { disputeStatusLabels, hasDispute } from './dispute-state.js';
 import { disputeInitiator, disputeResolutionLabels } from './disputes.js';
 import { paymentStatus, reservedPaymentKopecks } from './protection.js';
 import { termsOf } from './revisions.js';
+import { caseJournal } from './journal.js';
+import { JournalEntries } from './JournalEntries.jsx';
 import {
   DEMO_OPERATOR, canDecideSupportCase, closeSupportCase, decideSupportCase, previewSupportDecision,
   requestSupportMaterials, sendSupportCaseToExpert, supportCases, supportResolutionChoices, takeSupportCase,
@@ -98,7 +100,7 @@ function SupportCase({ entry, navigate, updateDeal, event, notify }) {
   const assigned = current && dispute.operatorId === DEMO_OPERATOR.id;
   const reserve = current ? reservedPaymentKopecks(deal, stage) : 0;
   const versions = deal.versions || [];
-  const history = (deal.events || []).filter(item => item.stageId === stage.id && item.disputeId === id);
+  const history = caseJournal(deal, stage.id, dispute.id);
 
   function start(next) {
     setAction(next);
@@ -111,12 +113,14 @@ function SupportCase({ entry, navigate, updateDeal, event, notify }) {
   function commit(apply, type, text, audience) {
     try {
       updateDeal(deal.id, latest => {
+        const previous = latest.stages.find(item => item.id === stage.id);
         const changed = apply(latest, stage.id, id, DEMO_OPERATOR);
-        const metadata = { type, stageId: stage.id, disputeId: id, role: DEMO_OPERATOR.role, actorId: DEMO_OPERATOR.id, audience };
-        const decision = type === 'dispute_resolved' ? changed.stages.find(item => item.id === stage.id).dispute.decision : null;
+        const updated = changed.stages.find(item => item.id === stage.id);
+        const metadata = { type, stageId: stage.id, disputeId: id, audience, fromStatus: previous.dispute.status, toStatus: updated.dispute.status };
+        const decision = type === 'dispute_resolved' ? updated.dispute.decision : null;
         let result = changed;
-        if (decision?.payout > 0) result = event(result, `Оператор подтвердил выплату ${money(decision.payout / 100)}`, { ...metadata, type: 'payment_completed' });
-        if (decision?.refund > 0) result = event(result, `Оператор подтвердил возврат ${money(decision.refund / 100)}`, { ...metadata, type: 'payment_refunded' });
+        if (decision?.payout > 0) result = event(result, `Оператор подтвердил выплату ${money(decision.payout / 100)}`, { ...metadata, type: 'payment_completed', amountKopecks: decision.payout });
+        if (decision?.refund > 0) result = event(result, `Оператор подтвердил возврат ${money(decision.refund / 100)}`, { ...metadata, type: 'payment_refunded', amountKopecks: decision.refund });
         return event(result, `${text} · ${stage.name}`, metadata);
       });
       setConfirm(null);
@@ -166,7 +170,7 @@ function SupportCase({ entry, navigate, updateDeal, event, notify }) {
           {versions.length < 2 && !deal.pendingRevision && !deal.revisionHistory?.length && <p className="muted">Условия не менялись</p>}
         </details>
         <details className="support-details" open><summary>История обращения</summary>
-          {history.length ? <ul>{history.map(item => <li key={item.id}>{item.text} · {dateLabel(item.createdAt)}</li>)}</ul> : <p className="muted">Записей пока нет</p>}
+          {history.length ? <JournalEntries entries={history} /> : <p className="muted">Записей пока нет</p>}
         </details>
       </Card>
       <Card>

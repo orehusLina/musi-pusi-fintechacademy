@@ -4,6 +4,8 @@ import { Badge, Button, Input, Select, TextArea, DynamicField, Attachment } from
 import { fullDate, isPaymentSettled, kopecks, money } from './model.js';
 import { disputeStatusLabels, hasDispute } from './dispute-state.js';
 import { reservedPaymentKopecks } from './protection.js';
+import { caseJournal } from './journal.js';
+import { JournalEntries } from './JournalEntries.jsx';
 import {
   answerDisputeResolution, availableDisputeResolutions, canDiscussResolution, canReplyToDispute,
   closeDispute, disputeInitiator, disputeResolutionLabels, escalateDispute, openDispute, otherParty,
@@ -51,16 +53,20 @@ export function DisputePanel({ deal, stage, actor, opening, updateDeal, event, n
   function act(transition, type, message) {
     try {
       updateDeal(deal.id, current => {
+        const previous = current.stages.find(item => item.id === stage.id);
         const next = transition(current);
         const updated = next.stages.find(item => item.id === stage.id);
-        const metadata = { stageId: stage.id, disputeId: updated.dispute.id || 'legacy', actorId: actor.id, role };
+        const metadata = { stageId: stage.id, disputeId: updated.dispute.id || 'legacy', fromStatus: previous.dispute?.status, toStatus: updated.dispute.status };
         const decision = type === 'dispute_resolved' ? updated.dispute.decision : null;
         let logged = next;
+        if (type === 'dispute_opened' && reservedPaymentKopecks(current, previous) > 0) {
+          logged = event(logged, `Выплата приостановлена · ${updated.name}`, { ...metadata, type: 'payment_paused', amountKopecks: reservedPaymentKopecks(current, previous) });
+        }
         if (decision?.payout > 0) {
-          logged = event(logged, `Выплата ${money(decision.payout / 100)} по спору · ${updated.name}`, { ...metadata, type: 'payment_completed' });
+          logged = event(logged, `Выплата ${money(decision.payout / 100)} по спору · ${updated.name}`, { ...metadata, type: 'payment_completed', amountKopecks: decision.payout });
         }
         if (decision?.refund > 0) {
-          logged = event(logged, `Возврат ${money(decision.refund / 100)} по спору · ${updated.name}`, { ...metadata, type: 'payment_refunded' });
+          logged = event(logged, `Возврат ${money(decision.refund / 100)} по спору · ${updated.name}`, { ...metadata, type: 'payment_refunded', amountKopecks: decision.refund });
         }
         return event(logged, `${message} · ${updated.name}`, { ...metadata, type, audience: otherParty(role) });
       });
@@ -99,7 +105,7 @@ export function DisputePanel({ deal, stage, actor, opening, updateDeal, event, n
   const initiator = disputeInitiator(dispute);
   const proposal = dispute.proposal;
   const resolutions = availableDisputeResolutions(deal, stage);
-  const history = deal.events?.filter(item => item.stageId === stage.id && item.disputeId === (dispute.id || 'legacy'));
+  const history = caseJournal(deal, stage.id, dispute.id);
   return <section className="dispute-panel" aria-label="Обращение по этапу">
     <div className="tag-row"><Badge tone={active ? 'orange' : 'neutral'}>{disputeStatusLabels[dispute.status]}</Badge></div>
     {active && <div className="notice warning"><AlertCircle size={21} /><span>{
@@ -158,8 +164,10 @@ export function DisputePanel({ deal, stage, actor, opening, updateDeal, event, n
       {dispute.status === 'resolved' && !dispute.operatorId && <Button variant="ghost" onClick={() => act(d => closeDispute(d, stage.id, actor), 'dispute_closed', 'Спор закрыт')}>Закрыть обращение</Button>}
     </div>
     {errorMessage}
-    {history?.length > 0 && <details><summary>История обращения</summary><ul>{history.map(item => <li key={item.id}>{item.text} · {disputeDate(item.createdAt)}</li>)}</ul></details>}
-    {stage.disputeHistory?.length > 0 && <details><summary>Предыдущие обращения</summary><ul>{stage.disputeHistory.map((item, index) => <li key={item.id || index}>{item.reason} · {disputeStatusLabels[item.status]}</li>)}</ul></details>}
+    {history.length > 0 && <details><summary>История обращения</summary><JournalEntries entries={history} /></details>}
+    {stage.disputeHistory?.length > 0 && <details><summary>Предыдущие обращения</summary>{stage.disputeHistory.map((item, index) => <details key={item.id || index}>
+      <summary>{item.reason} · {disputeStatusLabels[item.status]}</summary><JournalEntries entries={caseJournal(deal, stage.id, item.id)} />
+    </details>)}</details>}
     <p className="small muted">Рассмотрение и расчёты в этом кабинете демонстрационные.</p>
   </section>;
 }

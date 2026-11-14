@@ -2,7 +2,8 @@ import React,{useEffect,useState} from 'react';
 import QRCode from 'qrcode';
 import {Bell,Share2,Clock3,ArrowRight} from 'lucide-react';
 import {Modal,Button,Input,Badge,Card} from './ui.jsx';
-import {money,fullDate,outstandingAmount} from './model.js';
+import {money,outstandingAmount} from './model.js';
+import {journalTime} from './journal.js';
 import {reservedAmount,frozenAmount} from './protection.js';
 import {invitationTarget} from './participants.js';
 import {dealTitle} from './deal-names.js';
@@ -24,7 +25,7 @@ export function Notifications({db,setDb,role,deals,navigate}) {
   return <><button className="notification-button icon-button" aria-label={`Уведомления${unread?` – ${unread} новых`:''}`} onClick={()=>setOpen(true)}><Bell size={21}/>{unread>0&&<span className="notification-count">{unread>9?'9+':unread}</span>}</button>{open&&<Modal title="Уведомления" onClose={()=>setOpen(false)}><div className="button-row"><Button variant="ghost" onClick={()=>mark(events.map(e=>e.id))}>Прочитать все</Button><Badge>{unread} новых</Badge></div><EventFeed events={events} read={read} onOpen={e=>{mark([e.id]);navigate(`deal/${e.deal.id}${e.stageId ? `/${e.stageId}` : ''}`);setOpen(false)}}/></Modal>}</>;
 }
 export function EventFeed({events,read=[],onOpen}) {
-  return <div className="event-feed">{!events.length&&<p className="muted">Здесь появятся согласования, результаты и оплаты</p>}{events.slice(0,30).map(e=><button key={e.id} onClick={()=>onOpen(e)} className={read.includes(e.id)?'read':''}><span className="event-icon"><Clock3 size={18}/></span><span><strong>{e.text}</strong><small>{dealTitle(e.deal)} · {fullDate(e.time)}</small></span><ArrowRight size={16}/></button>)}</div>;
+  return <div className="event-feed">{!events.length&&<p className="muted">Здесь появятся согласования, результаты и оплаты</p>}{events.slice(0,30).map(e=><button key={e.id} onClick={()=>onOpen(e)} className={read.includes(e.id)?'read':''}><span className="event-icon"><Clock3 size={18}/></span><span><strong>{e.text}</strong><small>{dealTitle(e.deal)} · {journalTime(e)}</small></span><ArrowRight size={16}/></button>)}</div>;
 }
 export function FundsSummary({deal}) {
   const reserved=reservedAmount(deal),frozen=frozenAmount(deal);
