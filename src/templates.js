@@ -34,7 +34,7 @@ export function draftFromTemplate(template, db, submission, now = today()) {
       ...stage, status: 'pending', paid: false, values: {}, note: '',
       funds: undefined, paymentMethod: undefined, paymentBank: undefined,
       reservedKopecks: undefined, payoutKopecks: undefined, refundedKopecks: undefined,
-      completedDate: undefined, dispute: undefined, disputeHistory: undefined,
+      completedDate: undefined, submittedAt: undefined, dispute: undefined, disputeHistory: undefined,
     })),
   };
 }

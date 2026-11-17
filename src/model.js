@@ -158,6 +158,7 @@ export const blankStage = () => ({
     anchor: "start",
   },
   payment: { mode: "none", value: 0, trigger: "acceptance" },
+  autoAccept: false,
   status: "pending",
   paid: false,
   values: {},

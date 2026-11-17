@@ -113,11 +113,12 @@ import { DisputePanel } from "./DisputePanel.jsx";
 import { SupportDesk } from "./SupportDesk.jsx";
 import { DEMO_OPERATOR } from "./support.js";
 import { canAccessDeal, canReviewStage, demoClient, demoExecutor, exportDeals } from "./access.js";
-import { appendDealEvent, settleDealWithJournal } from "./journal.js";
+import { appendDealEvent, journalTime, settleDealWithJournal } from "./journal.js";
+import { acceptStageResult, autoAcceptanceDeadline, autoAcceptanceHours, releaseAcceptedPayment, runDueAcceptances } from "./acceptance.js";
 import { JournalEntries } from "./JournalEntries.jsx";
 import { canOpenDispute } from "./disputes.js";
-import { disputeBlocksStage } from "./dispute-state.js";
-import { isReserved, reservedAmount, frozenAmount, reserveStage, releaseStage, payStage, canFundStage, canPayStage, canReleaseStage, paymentStatus, paymentConditionLabel } from "./protection.js";
+import { disputeBlocksStage, hasDispute } from "./dispute-state.js";
+import { isReserved, reservedAmount, frozenAmount, reserveStage, payStage, canFundStage, canPayStage, canReleaseStage, paymentStatus, paymentConditionLabel } from "./protection.js";
 
 const Context = createContext();
 const useApp = () => useContext(Context);
@@ -198,6 +199,38 @@ export default function App() {
       window.removeEventListener("hashchange", hash);
       window.removeEventListener("storage", sync);
       clearTimeout(toastTimer.current);
+    };
+  }, []);
+  useEffect(() => {
+    let active = true;
+    function applyDueAcceptances() {
+      if (!active || document.hidden) return;
+      const current = load();
+      const next = runDueAcceptances(current);
+      if (next === current) return;
+      try {
+        localStorage.setItem(KEY, JSON.stringify(next));
+        setDb(next);
+      } catch {
+        // Keep the previous state so a failed save can be retried on the next tick.
+      }
+    }
+    function tick() {
+      if (!navigator.locks) {
+        applyDueAcceptances();
+        return;
+      }
+      navigator.locks.request(`${KEY}:auto-acceptance`, { ifAvailable: true }, lock => {
+        if (lock) applyDueAcceptances();
+      }).catch(() => {});
+    }
+    tick();
+    const timer = setInterval(tick, 30_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
     };
   }, []);
   const navigate = (p, { replace = false } = {}) => {
@@ -369,7 +402,7 @@ export default function App() {
               </span>
             </div>
             <div className="topbar-right">
-              {role !== "operator" && <Notifications db={db} setDb={setDb} role={role} deals={deals} navigate={navigate} />}
+              {role !== "operator" && <Notifications db={db} setDb={setDb} actor={actor} deals={deals} navigate={navigate} />}
               <div className="role-switch" aria-label="Роль пользователя">
                 <button
                   aria-pressed={role === "executor"}
@@ -1625,6 +1658,7 @@ function Builder({ id, isRevision = false }) {
                     updateStage({
                       ...stage, type,
                       payment: type === "payment" ? { ...stage.payment, trigger: "before" } : stage.payment,
+                      autoAccept: type === "payment" ? false : stage.autoAccept,
                     });
                   }}
                 >
@@ -1884,6 +1918,10 @@ function Builder({ id, isRevision = false }) {
                   </>
                 )}
               </div>
+              {stage.type !== "payment" && <label className="check revision-consent">
+                <input type="checkbox" checked={stage.autoAccept === true} onChange={e => updateStage({ ...stage, autoAccept: e.target.checked })} />
+                Автоприёмка через {autoAcceptanceHours} часа после сдачи
+              </label>}
               </fieldset>
             </Card>
           ) : (
@@ -1918,6 +1956,7 @@ function Builder({ id, isRevision = false }) {
                 <div>
                   <h3>{s.name}</h3>
                   <p>{s.comment || "Комментарий не указан"}</p>
+                  {s.autoAccept && <p className="small muted">Автоприёмка через {autoAcceptanceHours} часа после сдачи</p>}
                   <div className="tag-row">
                     <Badge>{actionTypes[s.type]}</Badge>
                     <span>{deadlineText(draft, s)}</span>
@@ -2100,6 +2139,9 @@ function DealPage({ id, stageId }) {
               Этапы, стоимость, сроки и обязательные материалы доступны ниже – работа начнётся после согласия клиента
             </p>
             {briefPending && <p>Перед согласованием заказчик заполняет бриф сделки.</p>}
+            {deal.stages.some(stage => stage.autoAccept === true) && <p>
+              Через {autoAcceptanceHours} часа после сдачи при отсутствии спора автоматически принимаются этапы: {deal.stages.filter(stage => stage.autoAccept === true).map(stage => stage.name).join(', ')}.
+            </p>}
             {role === "client" && !briefPending && (
               <label className="check">
                 <input
@@ -2481,6 +2523,7 @@ function StageDrawer({ deal, stage, onClose, onPay }) {
     editable = available && stage.status === "pending",
     amount = paymentAmount(deal, stage),
     paymentDue = canPayStage(deal, stage);
+  const autoAcceptAt = autoAcceptanceDeadline(deal, stage);
   function editableStage(currentDeal, submitting = false) {
     const current = currentDeal.stages.find(item => item.id === stage.id);
     if (!current || current.status !== "pending" || !isAvailable(currentDeal, current) || (submitting && current.owner !== role)) {
@@ -2534,7 +2577,7 @@ function StageDrawer({ deal, stage, onClose, onPay }) {
           throw new Error("Сначала нужна оплата по условиям этапа");
         }
         return event({ ...d, stages: d.stages.map(s => s.id === stage.id
-          ? { ...s, values: submitted, status: "review", note: "" } : s) }, `Результат этапа «${current.name}» передан на приёмку`, {
+          ? { ...s, values: submitted, status: "review", note: "", submittedAt: new Date().toISOString() } : s) }, `Результат этапа «${current.name}» передан на приёмку`, {
           type: "stage_submitted", stageId: stage.id, fromStatus: current.status, toStatus: "review",
         });
       });
@@ -2546,17 +2589,7 @@ function StageDrawer({ deal, stage, onClose, onPay }) {
   }
   function accept() {
     try {
-      const updated = updateDeal(deal.id, d => {
-        const current = d.stages.find(s => s.id === stage.id);
-        if (!canReviewStage(d, current, actor) || !isAvailable(d, current)) {
-          throw new Error("Этап сейчас недоступен для приёмки");
-        }
-        const accepted = event({
-          ...d,
-          stages: d.stages.map(s => s.id === stage.id ? { ...s, status: "accepted", completedDate: today() } : s),
-        }, `Этап «${current.name}» принят`, { type: "stage_accepted", stageId: stage.id, fromStatus: current.status, toStatus: "accepted" });
-        return isReserved(current) ? releasePayment(accepted) : accepted;
-      });
+      const updated = updateDeal(deal.id, d => acceptStageResult(d, stage.id, actor));
       const current = updated.stages.find(s => s.id === stage.id);
       notify(canPayStage(updated, current) ? "Результат принят – доступна оплата этапа" : "Этап завершён");
       onClose();
@@ -2564,18 +2597,10 @@ function StageDrawer({ deal, stage, onClose, onPay }) {
       setMessage(error.message);
     }
   }
-  function releasePayment(currentDeal) {
-    const next = releaseStage(currentDeal, stage.id);
-    const released = next.stages.find(item => item.id === stage.id);
-    const gross = paidKopecks(next, released);
-    return event(next, `Выплата ${money(gross / 100)} по этапу «${released.name}» подтверждена`, {
-      type: "payment_completed", stageId: stage.id, amountKopecks: gross, fromStatus: "reserved", toStatus: "released",
-    });
-  }
   function confirmRelease() {
     if (role !== "client") return;
     try {
-      updateDeal(deal.id, releasePayment);
+      updateDeal(deal.id, current => releaseAcceptedPayment(current, stage.id, actor));
       notify("Резерв перечислен исполнителю");
       onClose();
     } catch (error) {
@@ -2592,7 +2617,7 @@ function StageDrawer({ deal, stage, onClose, onPay }) {
         const current = d.stages.find(item => item.id === stage.id);
         if (!canReviewStage(d, current, actor) || !isAvailable(d, current)) throw new Error("Этап сейчас недоступен для доработки");
         return event({ ...d, stages: d.stages.map(s => s.id === stage.id
-          ? { ...s, status: "pending", note: note.trim() } : s) }, `Этап «${current.name}» возвращён с замечанием: ${note.trim()}`, {
+          ? { ...s, status: "pending", note: note.trim(), submittedAt: undefined } : s) }, `Этап «${current.name}» возвращён с замечанием: ${note.trim()}`, {
           type: "revision_requested", stageId: stage.id, fromStatus: current.status, toStatus: "pending",
         });
       });
@@ -2761,6 +2786,9 @@ function StageDrawer({ deal, stage, onClose, onPay }) {
           {message}
         </div>
       )}
+      {autoAcceptAt !== null && <p className="small muted">
+        Автоприёмка {hasDispute(stage) ? "приостановлена на время спора" : `не раньше ${journalTime({ createdAt: new Date(autoAcceptAt).toISOString() })}`}
+      </p>}
       {returning && <TextArea autoFocus label="Что нужно исправить" value={note} onChange={(e) => setNote(e.target.value)} />}
       <p className="small muted">
         Приёмка подтверждает результат – платёж имеет отдельный статус

@@ -152,6 +152,7 @@ export function applyDisputeResolution(deal, stage, proposal, actor) {
   const resolved = updateStage(deal, stage, {
     status: reviewed ? stage.status : rework ? 'pending' : 'accepted',
     completedDate: reviewed ? stage.completedDate : rework ? undefined : stage.completedDate || today(),
+    submittedAt: rework ? undefined : stage.submittedAt,
     note: rework ? proposal.comment : stage.note,
     dispute: { ...dispute, status: 'resolved', proposal: null, resolution: proposal.kind,
       decision: { ...proposal, acceptedBy: actor.role, acceptedById: actor.id, at: new Date().toISOString() } },

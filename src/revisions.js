@@ -2,7 +2,7 @@ import { uid, today, validateDeal, paymentKopecks, deadline, fullDate, money, ne
 import { hasDispute } from './dispute-state.js';
 
 const clone = value => structuredClone(value);
-const stageKeys = ['id','name','type','owner','comment','fields','deps','deadline','payment'];
+const stageKeys = ['id','name','type','owner','comment','fields','deps','deadline','payment','autoAccept'];
 const dealKeys = ['name','description','group','client','clientId','executor','executorId','category','price','startDate','endDate','briefId','briefSnapshot','briefValues'];
 const pick = (item, keys) => Object.fromEntries(keys.map(key => [key, clone(item[key])]));
 const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
@@ -46,7 +46,7 @@ export function revisionDraft(deal) {
 
 function protectedStageTerms(deal, stage) {
   const value = pick(stage, stageKeys.filter(key => key !== 'payment'));
-  return {...value, payment: {amount: paymentKopecks(deal, stage), trigger: stage.payment.trigger}, dueDate: deadline(deal, stage)};
+  return {...value, autoAccept: stage.autoAccept === true, payment: {amount: paymentKopecks(deal, stage), trigger: stage.payment.trigger}, dueDate: deadline(deal, stage)};
 }
 
 export function revisionErrors(deal, draft) {

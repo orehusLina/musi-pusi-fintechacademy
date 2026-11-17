@@ -3,6 +3,7 @@ import {Modal, Button, TextArea} from './ui.jsx';
 import {money, fullDate, deadlineText, paymentAmount, actionTypes, fieldTypes} from './model.js';
 import {revisionChanges} from './revisions.js';
 import {paymentConditionLabel} from './protection.js';
+import {autoAcceptanceHours} from './acceptance.js';
 
 export function ContractTerms({terms}) {
   return <>
@@ -22,6 +23,7 @@ export function ContractTerms({terms}) {
       <p className="small">{stage.deps.length ? `Начало после завершения этапов и связанной оплаты: ${stage.deps.map(id => terms.stages.find(item => item.id === id)?.name || id).join('; ')}` : 'Можно начать без ожидания других этапов'}</p>
       {!!stage.fields.length && <p className="small">Материалы: {stage.fields.map(field => `${field.label} (${fieldTypes[field.type]}${field.required ? ', обязательно' : ''}${['photo','file'].includes(field.type) ? `, минимум файлов: ${field.min || 1}` : ''}${['select','multiselect'].includes(field.type) ? `, варианты: ${field.options}` : ''}; заполняет ${field.role === 'executor' ? 'исполнитель' : 'клиент'})`).join('; ')}</p>}
       <p>{stage.payment.mode === 'none' ? 'Без оплаты' : `${money(paymentAmount(terms,stage))} · ${paymentConditionLabel(stage).toLowerCase()}`}</p>
+      {stage.autoAccept === true && <p className="small">Автоприёмка через {autoAcceptanceHours} часа после сдачи</p>}
     </section>)}
   </>;
 }

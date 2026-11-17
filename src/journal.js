@@ -1,6 +1,6 @@
 import { fullDate, settleDeal, today, uid } from './model.js';
 
-const systemActor = { role: 'system', id: 'system', name: 'Система' };
+export const systemActor = { role: 'system', id: 'system', name: 'Система' };
 const roleLabels = { client: 'Заказчик', executor: 'Исполнитель', operator: 'Оператор', system: 'Система' };
 
 export function appendDealEvent(deal, actor, text, details) {
