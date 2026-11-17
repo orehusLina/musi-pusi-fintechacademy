@@ -1,4 +1,5 @@
 import { blankStage, shiftDays, today } from "./model.js";
+import { withCatalogBriefs } from "./template-catalog.js";
 const field = (
   id,
   label,
@@ -238,7 +239,7 @@ export function initialData() {
       }),
     ],
   });
-  return {
+  return withCatalogBriefs({
     schema: 1,
     deals: [
       wedding,
@@ -298,5 +299,5 @@ export function initialData() {
       },
     ],
     briefSubmissions: [],
-  };
+  });
 }

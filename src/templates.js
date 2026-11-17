@@ -1,5 +1,7 @@
 import { uid, today, shiftDays, parseDate } from './model.js';
 import { resolveClientId } from './participants.js';
+import { initialData } from './seed.js';
+import { catalogTemplate, dealTemplates } from './template-catalog.js';
 
 export function shiftProjectDates(deal, changes) {
   const next = {...deal, ...changes};
@@ -13,7 +15,7 @@ export function shiftProjectDates(deal, changes) {
   return next;
 }
 
-export function draftFromTemplate(template, db, submission, now = today()) {
+export function draftFromTemplate(template, db, submission, now = today(), projectDays = 13) {
   const brief = submission?.briefSnapshot || db.briefs.find(item => item.id === submission?.briefId);
   const dateField = brief?.fields.find(field => field.type === 'date');
   const eventDate = submission?.values?.[dateField?.id];
@@ -23,8 +25,8 @@ export function draftFromTemplate(template, db, submission, now = today()) {
     client: submission?.client || 'Демо-заказчик А',
     clientId: resolveClientId(db.deals, submission?.client || 'Демо-заказчик А'),
     executor: 'Демо-исполнитель', executorId: 'elena',
-    status: 'draft', version: 1, endDate: eventDate || shiftDays(now, 13),
-    briefId: submission?.briefId || db.briefs[0]?.id,
+    status: 'draft', version: 1, endDate: eventDate || shiftDays(now, projectDays),
+    briefId: submission?.briefId || template.briefId || db.briefs[0]?.id,
     briefValues: structuredClone(submission?.values || {}),
     briefSnapshot: structuredClone(submission?.briefSnapshot || null),
     briefCompletedAt: submission?.date,
@@ -37,4 +39,13 @@ export function draftFromTemplate(template, db, submission, now = today()) {
       completedDate: undefined, submittedAt: undefined, dispute: undefined, disputeHistory: undefined,
     })),
   };
+}
+
+export function draftForCatalog(db, templateId, submission, now = today()) {
+  const selected = dealTemplates.find(template => template.id === templateId)
+    || dealTemplates.find(template => template.briefId === submission?.briefId)
+    || dealTemplates[0];
+  const source = catalogTemplate(selected, now) || initialData().deals[0];
+  const draft = draftFromTemplate(source, db, submission, now, selected.days);
+  return { ...draft, templateId: selected.id, group: '', ...(selected.id === 'wedding' ? {} : { description: selected.description }) };
 }

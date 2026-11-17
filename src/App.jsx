@@ -53,7 +53,8 @@ import {dealTitle, renameDeal} from "./deal-names.js";
 import {DealNameEditor} from "./DealNameEditor.jsx";
 import { migrateDemoIdentity } from "./identity.js";
 import {migrateParticipants, clientProfiles, resolveClientId} from './participants.js';
-import {draftFromTemplate, shiftProjectDates} from './templates.js';
+import {draftForCatalog, shiftProjectDates} from './templates.js';
+import {dealTemplates, withCatalogBriefs} from './template-catalog.js';
 import {revisionDraft as startRevision, revisionErrors, proposeRevision, acceptRevision, declineRevision, withdrawRevision, acceptInitialTerms, termsOf, hasStageActivity} from './revisions.js';
 import {RevisionReview, ContractTerms} from './RevisionReview.jsx';
 import {
@@ -138,7 +139,7 @@ function load() {
   try {
     const v = JSON.parse(localStorage.getItem(KEY));
     if (v?.schema === 1 && Array.isArray(v.deals) && Array.isArray(v.briefs))
-      return migrateParticipants(migrateDemoIdentity(v));
+      return withCatalogBriefs(migrateParticipants(migrateDemoIdentity(v)));
   } catch {}
   return migrateDemoIdentity(migrateParticipants(initialData()));
 }
@@ -189,7 +190,7 @@ export default function App() {
     const sync = (e) => {
       if (e.key === KEY && e.newValue) {
         try {
-          setDb(migrateParticipants(migrateDemoIdentity(JSON.parse(e.newValue))));
+          setDb(withCatalogBriefs(migrateParticipants(migrateDemoIdentity(JSON.parse(e.newValue)))));
         } catch {}
       }
     };
@@ -1006,14 +1007,17 @@ function Briefs() {
             </div>
           </Card>
         ))}
-        <button className="template-card" onClick={() => navigate("builder")}>
-          <GitBranch size={28} />
-          <h2>Сделка по шаблону</h2>
-          <p>Настройте этапы, материалы, сроки и платежи под свою услугу</p>
-          <span>
-            Открыть конструктор <ArrowRight size={17} />
-          </span>
-        </button>
+      </div>
+      <SectionTitle title="Шаблоны сделок" />
+      <div className="brief-grid">
+        {dealTemplates.map(template => (
+          <button key={template.id} className="template-card" onClick={() => navigate(`builder/template-${template.id}`)}>
+            <GitBranch size={28} aria-hidden="true" />
+            <h2>{template.name}</h2>
+            <p>{template.description}</p>
+            <span>Открыть конструктор <ArrowRight size={17} /></span>
+          </button>
+        ))}
       </div>
       <Card className="submissions">
         <SectionTitle
@@ -1298,25 +1302,22 @@ function BriefAnswers({ brief, values }) {
   );
 }
 
-function freshDeal(db, submission) {
-  const template = db.deals.find(deal => deal.id === 'wedding') || initialData().deals[0];
-  return draftFromTemplate(template, db, submission);
-}
-
 function Builder({ id, isRevision = false }) {
   const { db, setDb, navigate, notify, share, updateDeal, event } = useApp();
   const existing = db.deals.find((d) => d.id === id && d.executorId === demoExecutor.id),
     submission = id?.startsWith("new-")
       ? db.briefSubmissions.find((s) => s.id === id.slice(4))
       : null;
+  const template = id?.startsWith('template-') ? dealTemplates.find(item => item.id === id.slice('template-'.length)) : null;
   const revisionMode = isRevision && existing?.status === 'active';
   const [draft, setDraft] = useState(() =>
-      revisionMode && !existing.pendingRevision ? startRevision(existing) : existing ? clone(existing) : freshDeal(db, submission),
+      revisionMode && !existing.pendingRevision ? startRevision(existing) : existing ? clone(existing) : draftForCatalog(db, template?.id, submission),
     ),
     [step, setStep] = useState(0),
     [selected, setSelected] = useState(() => existing?.stages[0]?.id || null),
     [stagePicker, setStagePicker] = useState(false),
     [errors, setErrors] = useState([]);
+  const initialDraft = useRef(draft);
   useEffect(() => {
     if (errors.length) {
       const summary = document.querySelector('.review-summary .error-box');
@@ -1329,7 +1330,7 @@ function Builder({ id, isRevision = false }) {
     draft.stages.reduce((sum, s) => sum + paymentKopecks(draft, s), 0) / 100;
   const stageLocked = revisionMode && hasStageActivity(existing.stages.find(item => item.id === stage?.id));
   if (isRevision && (!revisionMode || existing.pendingRevision)) return <Empty title="Изменения сейчас недоступны" description="Сначала завершите согласование текущего предложения"><Button onClick={()=>navigate(`deal/${id}`)}>Открыть сделку</Button></Empty>;
-  if (id && !existing && !submission) return <Empty title="Черновик сделки недоступен" />;
+  if (id && !existing && !submission && !template) return <Empty title="Черновик или шаблон сделки недоступен" />;
   if (existing && existing.status !== "draft" && !revisionMode)
     return (
       <Empty
@@ -1381,7 +1382,7 @@ function Builder({ id, isRevision = false }) {
       const previous = p.deals.find(deal => deal.id === saved.id);
       if (previous && previous.status !== "draft") return p;
       const next = previous ? { ...saved, events: previous.events } : event(saved, "Исполнитель создал сделку", {
-        type: "deal_created", toStatus: saved.status, audience: "executor",
+        type: "deal_created", toStatus: saved.status, audience: "executor", templateId: saved.templateId,
       });
       return { ...p, deals: previous ? p.deals.map(deal => deal.id === saved.id ? next : deal) : [next, ...p.deals] };
     });
@@ -1474,6 +1475,16 @@ function Builder({ id, isRevision = false }) {
               title="Основные условия"
               description="Что и для кого вы делаете"
             />
+            {!existing && !submission && !revisionMode && <Select
+              label="Шаблон сделки"
+              value={draft.templateId}
+              onChange={e => {
+                if (draft !== initialDraft.current && !confirm('Заменить несохранённые условия новым шаблоном?')) return;
+                navigate(`builder/template-${e.target.value}`);
+              }}
+            >
+              {dealTemplates.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </Select>}
             {revisionMode && <TextArea label="Причина изменений" required value={draft.reason} onChange={e=>setDraft({...draft,reason:e.target.value})} placeholder="Что меняется и почему"/>}
             <div className="form-grid">
               <Input
