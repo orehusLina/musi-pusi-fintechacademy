@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { Badge, Button, Input, Select, TextArea, DynamicField, Attachment } from './ui.jsx';
-import { fullDate, isPaymentSettled, kopecks, money } from './model.js';
+import { deadline, fullDate, isPaymentSettled, kopecks, money } from './model.js';
 import { disputeStatusLabels, hasDispute } from './dispute-state.js';
 import { reservedPaymentKopecks } from './protection.js';
 import { caseJournal } from './journal.js';
@@ -63,12 +63,12 @@ export function DisputePanel({ deal, stage, actor, opening, updateDeal, event, n
           logged = event(logged, `Выплата приостановлена · ${updated.name}`, { ...metadata, type: 'payment_paused', amountKopecks: reservedPaymentKopecks(current, previous) });
         }
         if (decision?.payout > 0) {
-          logged = event(logged, `Выплата ${money(decision.payout / 100)} по спору · ${updated.name}`, { ...metadata, type: 'payment_completed', amountKopecks: decision.payout });
+          logged = event(logged, `Выплата ${money(decision.payout / 100)} по спору · ${updated.name}`, { ...metadata, type: 'payment_completed', amountKopecks: decision.payout, dueDate: deadline(current, previous) });
         }
         if (decision?.refund > 0) {
           logged = event(logged, `Возврат ${money(decision.refund / 100)} по спору · ${updated.name}`, { ...metadata, type: 'payment_refunded', amountKopecks: decision.refund });
         }
-        return event(logged, `${message} · ${updated.name}`, { ...metadata, type, audience: otherParty(role) });
+        return event(logged, `${message} · ${updated.name}`, { ...metadata, type, audience: otherParty(role), resolution: decision?.kind });
       });
       setComment('');
       setFiles([]);

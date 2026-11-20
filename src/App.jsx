@@ -116,6 +116,7 @@ import { DEMO_OPERATOR } from "./support.js";
 import { canAccessDeal, canReviewStage, demoClient, demoExecutor, exportDeals } from "./access.js";
 import { appendDealEvent, journalTime, settleDealWithJournal } from "./journal.js";
 import { acceptStageResult, autoAcceptanceDeadline, autoAcceptanceHours, releaseAcceptedPayment, runDueAcceptances } from "./acceptance.js";
+import { analyticsExport, isRepeatDeal } from "./analytics.js";
 import { JournalEntries } from "./JournalEntries.jsx";
 import { canOpenDispute } from "./disputes.js";
 import { disputeBlocksStage, hasDispute } from "./dispute-state.js";
@@ -269,6 +270,14 @@ export default function App() {
     return result;
   };
   const event = (deal, text, details) => appendDealEvent(deal, actor, text, details);
+  function downloadJson(filename, value) {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
   const share = (kind, id, recipient) => {
     const u = new URL(location.href);
     u.searchParams.set("role", "client");
@@ -550,21 +559,16 @@ export default function App() {
               variant="secondary"
               icon={Download}
               onClick={() => {
-                const url = URL.createObjectURL(
-                  new Blob([JSON.stringify({ schema: db.schema, deals: exportDeals(db.deals, actor) }, null, 2)], {
-                    type: "application/json",
-                  }),
-                );
-                const a = document.createElement("a");
-                a.href = url;
-                a.download = "vtb-garant.json";
-                a.click();
-                URL.revokeObjectURL(url);
+                downloadJson('vtb-garant.json', { schema: db.schema, deals: exportDeals(db.deals, actor) });
                 notify("Сделки экспортированы, вложения остаются в браузере");
               }}
             >
               Экспорт сделок
             </Button>
+            {role === "executor" && <Button variant="secondary" icon={Download} onClick={() => {
+              downloadJson('vtb-garant-events.json', analyticsExport(db.deals, actor));
+              notify('События аналитики экспортированы');
+            }}>Экспорт событий</Button>}
             {role === "executor" && <Button
               variant="ghost"
               icon={RotateCcw}
@@ -1152,6 +1156,7 @@ function BriefPage({ id }) {
           client: values[nameField?.id] || "Новый клиент",
           values,
           date: today(),
+          submittedAt: new Date().toISOString(),
         },
         ...p.briefSubmissions,
       ],
@@ -1381,9 +1386,17 @@ function Builder({ id, isRevision = false }) {
     setDb(p => {
       const previous = p.deals.find(deal => deal.id === saved.id);
       if (previous && previous.status !== "draft") return p;
-      const next = previous ? { ...saved, events: previous.events } : event(saved, "Исполнитель создал сделку", {
+      let next = previous ? { ...saved, events: previous.events } : event(saved, "Исполнитель создал сделку", {
         type: "deal_created", toStatus: saved.status, audience: "executor", templateId: saved.templateId,
       });
+      if (!previous && submission) {
+        next = appendDealEvent(next, { role: 'client', id: saved.clientId, name: submission.client }, 'К сделке добавлен заполненный бриф', {
+          type: 'brief_completed', audience: 'executor', briefSubmittedAt: submission.submittedAt, briefSubmittedOn: submission.date,
+        });
+      }
+      if (publish && isRepeatDeal(p.deals, saved)) {
+        next = event(next, 'Создана повторная сделка', { type: 'repeat_deal_created', audience: 'executor', templateId: saved.templateId });
+      }
       return { ...p, deals: previous ? p.deals.map(deal => deal.id === saved.id ? next : deal) : [next, ...p.deals] };
     });
     notify(publish ? "Условия готовы для согласования" : "Черновик сохранён");
@@ -2845,7 +2858,7 @@ function PaymentModal({ deal, stage, onClose }) {
         }
         const amountKopecks = paymentKopecks(d, current);
         const amount = money(amountKopecks / 100);
-        const details = { stageId: current.id, amountKopecks, fromStatus: current.funds || "awaiting_funds" };
+        const details = { stageId: current.id, amountKopecks, dueDate: deadline(d, current), fromStatus: current.funds || "awaiting_funds" };
         return reserve
           ? event(reserveStage(d, stage.id, method, bank), `Зарезервировано ${amount} по этапу «${current.name}»`, { ...details, type: "funds_reserved", toStatus: "reserved" })
           : event(payStage(d, stage.id, method, bank), `Оплата ${amount} по этапу «${current.name}» подтверждена`, {

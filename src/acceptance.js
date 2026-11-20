@@ -1,7 +1,7 @@
 import { canReviewStage } from './access.js';
 import { hasDispute } from './dispute-state.js';
 import { appendDealEvent, settleDealWithJournal, systemActor } from './journal.js';
-import { isAvailable, iso, money, paidKopecks, paymentKopecks } from './model.js';
+import { deadline, isAvailable, iso, money, paidKopecks, paymentKopecks } from './model.js';
 import { isReserved, releaseStage, reservedPaymentKopecks } from './protection.js';
 
 export const autoAcceptanceHours = 72;
@@ -28,7 +28,7 @@ export function releaseAcceptedPayment(deal, stageId, actor) {
   const released = next.stages.find(item => item.id === stageId);
   const gross = paidKopecks(next, released);
   return appendDealEvent(next, actor, `Выплата ${money(gross / 100)} по этапу «${released.name}» подтверждена`, {
-    type: 'payment_completed', stageId, amountKopecks: gross, fromStatus: 'reserved', toStatus: 'released',
+    type: 'payment_completed', stageId, amountKopecks: gross, dueDate: deadline(deal, released), fromStatus: 'reserved', toStatus: 'released',
   });
 }
 
