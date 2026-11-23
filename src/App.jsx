@@ -2974,7 +2974,7 @@ function Calendar() {
   const monthDates = [...new Set(entries.filter((e) => e.date?.startsWith(monthPrefix)).map((e) => e.date))].sort();
   function openStage(d, s) { navigate(`deal/${d.id}/${s.id}`); }
   function agendaItem({ deal: d, stage: s }) {
-    return <button key={s.id} className="agenda-item" onClick={() => openStage(d, s)}>
+    return <button key={`${d.id}/${s.id}`} className="agenda-item" onClick={() => openStage(d, s)}>
       <Badge tone={isDone(s) ? "green" : "blue"}>{statusLabel(d, s)}</Badge>
       <h3>{s.name}</h3><p>{dealTitle(d)}</p>
       <small>{s.owner === "client" ? "Клиент" : "Исполнитель"} · {role === "client" ? d.executor : d.client}</small>
@@ -3085,7 +3085,7 @@ function Calendar() {
                   <div className="calendar-events">
                     {es.slice(0, 2).map(({ deal: d, stage: s }) => (
                       <span
-                        key={s.id}
+                        key={`${d.id}/${s.id}`}
                         className={`calendar-event ${isDone(s) ? "complete" : ""}`}
                         title={`${dealTitle(d)}: ${s.name}`}
                       >
@@ -3137,7 +3137,7 @@ function Calendar() {
             .filter((e) => !e.date)
             .map(({ deal: d, stage: s }) => (
               <button
-                key={s.id}
+                key={`${d.id}/${s.id}`}
                 className="undated-row"
                 onClick={() => openStage(d, s)}
               >

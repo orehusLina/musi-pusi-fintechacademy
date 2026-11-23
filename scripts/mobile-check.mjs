@@ -5,10 +5,14 @@ const output = "artifacts/mobile";
 mkdirSync(`${output}/after`, { recursive: true });
 const base = process.env.PROTOTYPE_URL || "http://127.0.0.1:5178";
 const checks = [], errors = [], layout = [];
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_EXECUTABLE_PATH });
 const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, reducedMotion: "reduce" });
 const page = await context.newPage();
 page.on("pageerror", (e) => errors.push(e.message));
+page.on("console", message => { if (message.type() === "error") errors.push(`${message.text()} ${message.location().url}`.trim()); });
+page.on("response", response => {
+  if (response.status() >= 400 && new URL(response.url()).origin === new URL(base).origin) errors.push(`${response.status()} ${response.url()}`);
+});
 async function ready() {
   await page.evaluate(async () => { await document.fonts.ready; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); });
 }
@@ -98,9 +102,10 @@ try {
   assert.equal(await nav.getByRole("button").count(), 4);
   await page.getByLabel("Проект или сделка").selectOption("Демо-свадьба");
   await page.getByRole("button", { name: "Список", exact: true }).click();
+  const photo = page.locator(".calendar-upcoming .agenda-item").filter({ has: page.getByText("Свадебная фотосъёмка", { exact: true }) }).first();
+  if (!(await photo.count())) await page.getByRole("button", { name: "Следующий месяц" }).click();
   await fits("client agenda");
   await capture("calendar-list");
-  const photo = page.locator(".calendar-upcoming .agenda-item").filter({ has: page.getByText("Свадебная фотосъёмка", { exact: true }) }).first();
   await photo.click();
   await page.getByRole("dialog", { name: "Подготовка и согласование", exact: true }).waitFor();
   assert.ok(page.url().includes("/deal/photo/photo-s1"));

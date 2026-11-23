@@ -25,6 +25,8 @@ npm run build
 npm start
 ```
 
+Полный браузерный прогон запускается командой `npm run test:browser` после установки Playwright. [Отчёт и команды проверки](docs/testing.md)
+
 Для сборки под опубликованный адрес выполните `npm run build -- --base=/vtb-garant/`.
 
 ## Текущая реализация

@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 const { chromium } = await import(
   process.env.PLAYWRIGHT_MODULE || "playwright"
 );
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_EXECUTABLE_PATH });
 const mobile = process.env.MOBILE_CHECK === "1";
 const output = mobile ? "artifacts/mobile" : "artifacts";
 const context = await browser.newContext({
@@ -18,6 +18,10 @@ const errors = [],
 page.on("pageerror", (e) => errors.push(e.message));
 const base = process.env.APP_BASE_URL || "http://127.0.0.1:5178",
   key = "vtb-smart-deal:prototype:v1";
+page.on("console", message => { if (message.type() === "error") errors.push(`${message.text()} ${message.location().url}`.trim()); });
+page.on("response", response => {
+  if (response.status() >= 400 && new URL(response.url()).origin === new URL(base).origin) errors.push(`${response.status()} ${response.url()}`);
+});
 const db = () => page.evaluate((k) => JSON.parse(localStorage.getItem(k)), key);
 const dialog = () => page.getByRole("dialog").last();
 const role = async (name) => {
