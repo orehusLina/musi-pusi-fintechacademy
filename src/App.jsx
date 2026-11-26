@@ -39,7 +39,6 @@ import {
   ArrowDown,
   AlertCircle,
   Download,
-  RotateCcw,
   Menu,
   Settings2,
   ExternalLink,
@@ -117,6 +116,8 @@ import { canAccessDeal, canReviewStage, demoClient, demoExecutor, exportDeals } 
 import { appendDealEvent, journalTime, settleDealWithJournal } from "./journal.js";
 import { acceptStageResult, autoAcceptanceDeadline, autoAcceptanceHours, releaseAcceptedPayment, runDueAcceptances } from "./acceptance.js";
 import { analyticsExport, isRepeatDeal } from "./analytics.js";
+import { demoScenarios, prepareDemoScenario } from "./demo.js";
+import { removeFiles } from "./files.js";
 import { JournalEntries } from "./JournalEntries.jsx";
 import { canOpenDispute } from "./disputes.js";
 import { disputeBlocksStage, hasDispute } from "./dispute-state.js";
@@ -158,6 +159,9 @@ export default function App() {
     [path, setPath] = useState(route),
     [toast, setToast] = useState(""),
     [help, setHelp] = useState(false),
+    [demoPicker, setDemoPicker] = useState(false),
+    [loadingDemo, setLoadingDemo] = useState(false),
+    [demoError, setDemoError] = useState(""),
     [menu, setMenu] = useState(false),
     [link, setLink] = useState(null),
     [joining, setJoining] = useState(false);
@@ -270,6 +274,29 @@ export default function App() {
     return result;
   };
   const event = (deal, text, details) => appendDealEvent(deal, actor, text, details);
+  async function openDemo(scenario) {
+    if (loadingDemo || !confirm(`Загрузить «${scenario.name}» и заменить локальные данные демо?`)) return;
+    setLoadingDemo(true);
+    setDemoError("");
+    const oldFiles = dbRef.current.demoFileIds || [];
+    let prepared;
+    try {
+      prepared = await prepareDemoScenario(scenario.id);
+      localStorage.setItem(KEY, JSON.stringify(prepared.db));
+    } catch {
+      if (prepared) await removeFiles(prepared.db.demoFileIds).catch(() => {});
+      setDemoError("Не удалось подготовить демо. Текущие сделки сохранены.");
+      setLoadingDemo(false);
+      return;
+    }
+    setDb(prepared.db);
+    setClientId(demoClient.id);
+    setDemoPicker(false);
+    setLoadingDemo(false);
+    navigate(prepared.route);
+    notify(`Загружен сценарий «${scenario.name}»`);
+    removeFiles(oldFiles).catch(() => {});
+  }
   function downloadJson(filename, value) {
     const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }));
     const link = document.createElement("a");
@@ -435,6 +462,10 @@ export default function App() {
             </div>
           </header>
           <main id="main" className="content" tabIndex={-1}>
+            <div className="demo-payments-note">
+              <span>Демо · банковские расчёты эмулируются</span>
+              {role === "executor" && <button type="button" onClick={() => { setDemoError(""); setDemoPicker(true); }}>Сценарии демо</button>}
+            </div>
             {role === 'client' && <div className="demo-client-picker"><Select label="Кабинет клиента" value={clientId} onChange={e=>{switchRole('client',e.target.value);navigate('deals')}}>
               {profiles.map(profile=><option key={profile.id} value={profile.id}>{profile.name}</option>)}
             </Select></div>}
@@ -569,27 +600,20 @@ export default function App() {
               downloadJson('vtb-garant-events.json', analyticsExport(db.deals, actor));
               notify('События аналитики экспортированы');
             }}>Экспорт событий</Button>}
-            {role === "executor" && <Button
-              variant="ghost"
-              icon={RotateCcw}
-              onClick={() => {
-                if (
-                  confirm(
-                    "Вернуть начальные сделки? Ваши изменения будут удалены",
-                  )
-                ) {
-                  setDb(migrateDemoIdentity(migrateParticipants(initialData())));
-                  setHelp(false);
-                  navigate("");
-                  notify("Начальные сделки восстановлены");
-                }
-              }}
-            >
-              Восстановить начальные сделки
-            </Button>}
           </div>}
         </Modal>
       )}
+      {demoPicker && <Modal title="Сценарии демо" onClose={() => { if (!loadingDemo) setDemoPicker(false); }}>
+        <p>Выбор сценария заменит сделки и историю в этом браузере.</p>
+        <div className="demo-scenario-list">
+          {demoScenarios.map(scenario => <div key={scenario.id}>
+            <Button variant="secondary" disabled={loadingDemo} onClick={() => openDemo(scenario)}>{scenario.name}</Button>
+            <p className="small muted">{scenario.description}</p>
+          </div>)}
+        </div>
+        {loadingDemo && <p role="status">Подготавливаем демо…</p>}
+        {demoError && <p role="alert" className="error-box">{demoError}</p>}
+      </Modal>}
     </Context.Provider>
   );
 }

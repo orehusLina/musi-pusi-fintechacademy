@@ -6,16 +6,33 @@ const database = () =>
     r.onerror = () => reject(r.error);
   });
 export async function storeFile(file) {
-  const db = await database(),
-    id = crypto.randomUUID();
-  await new Promise((resolve, reject) => {
-    const tx = db.transaction("files", "readwrite");
-    tx.objectStore("files").put(file, id);
-    tx.oncomplete = resolve;
-    tx.onerror = () => reject(tx.error);
-  });
-  db.close();
-  return { id, name: file.name, size: file.size, type: file.type };
+  return (await storeFiles([file]))[0];
+}
+
+async function writeFiles(write) {
+  const db = await database();
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction("files", "readwrite");
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error);
+      tx.onerror = () => reject(tx.error);
+      write(tx.objectStore("files"));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+export async function storeFiles(files) {
+  if (!files.length) return [];
+  const entries = files.map(file => ({ id: crypto.randomUUID(), name: file.name, size: file.size, type: file.type }));
+  await writeFiles(store => files.forEach((file, index) => store.put(file, entries[index].id)));
+  return entries;
+}
+
+export async function removeFiles(ids) {
+  if (ids.length) await writeFiles(store => ids.forEach(id => store.delete(id)));
 }
 export async function readFile(id) {
   const db = await database();

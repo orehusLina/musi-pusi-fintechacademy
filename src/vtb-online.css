@@ -257,6 +257,11 @@ strong { font-weight: 600; }
 .support-details summary { font-weight: 650; cursor: pointer; }
 .support-details li { margin: 8px 0; overflow-wrap: anywhere; }
 .support-actions { flex-wrap: wrap; }
+.demo-payments-note { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 14px; margin-bottom: 12px; color: #5e687c; font-size: 13px; }
+.demo-payments-note button { border: 0; background: none; color: #0759b8; padding: 6px 0; min-height: 36px; font: inherit; cursor: pointer; }
+.demo-payments-note button:hover { text-decoration: underline; }
+.demo-scenario-list > div { padding: 10px 0; }
+.demo-scenario-list p { margin: 8px 0 0; }
 .app-shell[data-role="operator"] .mobile-nav { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 760px), (max-width: 1020px) and (pointer: coarse) {
   .role-switch button { min-width: 0; padding-inline: 9px; }
